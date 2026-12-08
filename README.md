@@ -13,8 +13,8 @@ Site snapdesk.co                      Vercel (ce projet)                        
 │  <script     │ ───────────▶ │ /api/collect           │ ───────────────────▶ │ RDAP / WHOIS   │
 │   tag.js>    │  (beacon)    │  - filtre les robots   │ ◀─────────────────── │ (RIPE, ARIN…)  │
 └──────────────┘              │  - identifie l'IP      │                      └────────────────┘
-                              │  - n'enregistre PAS    │
-                              │    l'IP                │      ┌────────────────────┐
+                              │  - garde l'IP 30 jours │
+                              │    puis l'efface       │      ┌────────────────────┐
                               │  - stocke la visite ──────────▶ Postgres (Neon)    │
                               └────────────────────────┘      └─────────┬──────────┘
                                                                         │
@@ -26,7 +26,9 @@ Site snapdesk.co                      Vercel (ce projet)                        
 2. **Le serveur** récupère l'adresse IP de la requête et interroge les registres publics (RDAP du RIPE, qui renvoie
    vers l'ARIN, l'APNIC… si besoin) pour savoir à quelle organisation appartient cette IP.
    Si l'IP ne donne rien (box, 4G, VPN) mais que le visiteur a accepté les cookies et qu'il est déjà un contact
-   HubSpot, la visite est rattachée à l'entreprise de ce contact (HubSpot est seulement lu). L'IP n'est jamais stockée, seulement l'entreprise trouvée.
+   HubSpot, la visite est rattachée à l'entreprise de ce contact, sinon au domaine de son e-mail pro, sinon à la
+   personne elle-même ; le contact (nom, e-mail, fonction) est ajouté à la fiche dans le Radar. HubSpot est seulement lu.
+   L'IP est conservée 30 jours (visible dans la fiche, derrière le mot de passe) puis effacée automatiquement.
 3. Les FAI grand public (Orange, SFR, Free…), opérateurs mobiles, hébergeurs et VPN sont reconnus
    et masqués par défaut : ce ne sont pas des prospects identifiables.
 4. **Le tableau de bord** classe les entreprises par score d'intérêt (pages vues, pages clés comme tarifs / contact / espaces,
@@ -46,7 +48,7 @@ Site snapdesk.co                      Vercel (ce projet)                        
 ### RGPD / cookies (à valider avec la personne en charge du RGPD)
 
 - **Sans consentement** : aucun cookie, aucun stockage dans le navigateur. Une requête par page ; le serveur
-  en déduit l'entreprise et oublie l'IP. Chaque jour de visite compte comme une visite.
+  en déduit l'entreprise et garde l'IP 30 jours maximum. Chaque jour de visite compte comme une visite.
 - **Avec consentement « analytics »** (lu automatiquement dans le bandeau cookies HubSpot) : un identifiant
   visiteur (cookie 13 mois maximum, comme le recommande la CNIL), un identifiant de session, et le cookie
   HubSpot `hubspotutk` pour relier la visite à un contact HubSpot connu.

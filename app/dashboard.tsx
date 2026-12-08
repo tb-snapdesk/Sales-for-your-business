@@ -319,6 +319,9 @@ function Detail({
             <div className="session-head">{fmt(s[s.length - 1].ts)} · {s.length} page{s.length > 1 ? "s" : ""}
               {s[s.length - 1].referrer && <span className="muted"> · depuis {hostOf(s[s.length - 1].referrer)}</span>}
               {s[0].utmCampaign && <span className="pill">{s[0].utmCampaign}</span>}
+              {[...new Set(s.map((p) => p.ip).filter(Boolean))].map((ip) => (
+                <span key={ip} className="ip" title="Adresse IP du visiteur (effacée au bout de 30 jours)">IP {ip}</span>
+              ))}
             </div>
             <ol>
               {[...s].reverse().map((p) => (

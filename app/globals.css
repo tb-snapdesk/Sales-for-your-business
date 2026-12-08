@@ -184,3 +184,4 @@ input, select, textarea { font: inherit; padding: 7px 9px; border: 1px solid var
 .t-email { background: #f1e9ff; color: #6d28d9; }
 .t-linkedin { background: #e0f2fe; color: #0369a1; }
 .warn-card { border-color: #fde68a; background: #fffbeb; }
+.ip { margin-left: 6px; font-family: ui-monospace, monospace; font-size: 11px; color: #64748b; background: #f1f5f9; border-radius: 4px; padding: 1px 5px; }

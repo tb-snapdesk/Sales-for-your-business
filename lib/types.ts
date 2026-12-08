@@ -28,6 +28,7 @@ export interface Hit {
   visitorId: string | null; // seulement si consentement
   sessionId: string | null; // seulement si consentement
   hubspotutk: string | null; // seulement si consentement
+  ip: string | null; // effacée au bout de 30 jours (IP_RETENTION_DAYS)
   utmSource: string | null;
   utmMedium: string | null;
   utmCampaign: string | null;
@@ -68,6 +69,7 @@ export interface PageviewRow {
   utmSource: string | null;
   utmCampaign: string | null;
   hubspotutk: string | null;
+  ip?: string | null;
   ts: string;
 }
 
