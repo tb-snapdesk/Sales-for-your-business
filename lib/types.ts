@@ -155,6 +155,7 @@ export interface VisitorRow {
   companyName: string;
   isIsp: boolean;
   people: { id: string; name: string; phone: string; email: string; jobtitle: string }[]; // contacts du Radar de l'entreprise
+  ipHint: IpHint | null; // ce que le Radar a appris de cette adresse IP (clic e-mail, nommage manuel…)
   domain: string | null;
   status: Status;
   hubspotId: string | null;
@@ -175,6 +176,12 @@ export interface VisitorRow {
 }
 
 /** Ligne brute utilisée pour construire la liste des visiteurs. */
+export interface IpHint {
+  person: string | null;
+  source: string;
+  manual: boolean;
+}
+
 export interface VisitRaw {
   companyId: string; visitorId: string | null; sessionId: string | null; ip: string | null;
   path: string; url: string; referrer: string; utmSource: string | null; utmCampaign: string | null; ts: string;

@@ -208,12 +208,15 @@ function Visitors({ selected, onSelect }: { selected: string | null; onSelect: (
   const [onlyKnown, setOnlyKnown] = useState(false);
   const [onlyBack, setOnlyBack] = useState(false);
 
+  const load = useCallback(
+    () => fetch("/api/visitors", { cache: "no-store" }).then((r) => r.json()).then((d) => setRows(d.visitors ?? [])),
+    [],
+  );
   useEffect(() => {
-    const load = () => fetch("/api/visitors", { cache: "no-store" }).then((r) => r.json()).then((d) => setRows(d.visitors ?? []));
     load();
     const t = setInterval(load, 30000);
     return () => clearInterval(t);
-  }, []);
+  }, [load]);
 
   const list = (rows ?? [])
     .filter((v) => !onlyKnown || !v.isIsp)
@@ -225,7 +228,8 @@ function Visitors({ selected, onSelect }: { selected: string | null; onSelect: (
         <p className="muted small">
           Tous les visiteurs du site, connus de HubSpot ou non. Chaque ligne est un navigateur (cookie accepté) ou une adresse IP.
           « Anonyme » : connexion depuis une box ou la 4G, entreprise impossible à déduire de l&apos;adresse IP ; dès qu&apos;il remplit
-          un formulaire HubSpot ou clique dans un e-mail HubSpot, ses visites passent sous son nom.
+          un formulaire HubSpot, clique dans un e-mail HubSpot ou Mailjet, ou qu&apos;un collègue est reconnu depuis la même box,
+          ses visites passent sous son nom. Vous pouvez aussi nommer une IP à la main.
         </p>
         <div className="toolbar-right">
           <label className="check"><input type="checkbox" checked={onlyKnown} onChange={(e) => setOnlyKnown(e.target.checked)} /> Seulement les identifiés</label>
@@ -250,6 +254,9 @@ function Visitors({ selected, onSelect }: { selected: string | null; onSelect: (
                 ) : (
                   <div className="visitor-name">{v.companyName}</div>
                 )}
+                {v.ipHint?.person && !v.isIsp && (
+                  <div className="small">probablement <b>{v.ipHint.person}</b> <span className="muted">({v.ipHint.source})</span></div>
+                )}
                 <div className="muted small">
                   {v.isIsp ? `via ${v.companyName}` : [v.headcount, v.domain].filter(Boolean).join(" · ") || "entreprise identifiée"}
                   {!v.isIsp && v.status !== "nouveau" && <> · {statusLabel(v.status)}</>}
@@ -260,7 +267,7 @@ function Visitors({ selected, onSelect }: { selected: string | null; onSelect: (
               <td className="num">{v.sessions}</td>
               <td className="num">{v.pageviews}</td>
               <td className="num">{v.keyPageviews || "–"}</td>
-              <td className="small reach" onClick={(e) => (e.target as HTMLElement).closest("a") && e.stopPropagation()}><Reach v={v} /></td>
+              <td className="small reach" onClick={(e) => (e.target as HTMLElement).closest("a, button, form") && e.stopPropagation()}><Reach v={v} onNamed={load} /></td>
               <td className="small">{v.source ?? <span className="muted">direct</span>}</td>
               <td title={fmt(v.lastSeen)}>{timeAgo(v.lastSeen)}<div className="muted small">{v.lastPath}</div></td>
               <td className="small muted">{v.ip ?? "–"}</td>
@@ -273,7 +280,7 @@ function Visitors({ selected, onSelect }: { selected: string | null; onSelect: (
 }
 
 /** Indication concrète pour joindre ce visiteur, de la plus directe à la plus indirecte. */
-function Reach({ v }: { v: VisitorRow }) {
+function Reach({ v, onNamed }: { v: VisitorRow; onNamed: () => void }) {
   const hs = v.hubspotId ? (
     <div><span className="pill pill-hs" style={{ marginLeft: 0 }}>HubSpot</span>{" "}
       {v.hsOwner ? `suivi par ${v.hsOwner}` : "déjà dans HubSpot"}{v.hsLifecycle ? ` · ${v.hsLifecycle}` : ""}</div>
@@ -281,8 +288,8 @@ function Reach({ v }: { v: VisitorRow }) {
   if (v.isIsp) {
     return (
       <span className="muted">
-        Pas encore identifiable{v.keyPageviews ? " — intéressé (pages clés)" : ""} : connexion box/4G, sans formulaire
-        ni e-mail HubSpot.
+        Pas encore identifiable{v.keyPageviews ? " — intéressé (pages clés)" : ""}.
+        {v.ip && <NameIp ip={v.ip} onNamed={onNamed} />}
       </span>
     );
   }
@@ -313,6 +320,42 @@ function Reach({ v }: { v: VisitorRow }) {
         {v.domain && <> · <a href={`https://${v.domain.replace(/^www\./, "")}`} target="_blank" rel="noreferrer">site</a></>}
       </div>
     </>
+  );
+}
+
+/**
+ * Nommer une IP à la main quand on sait qui c'est (rendez-vous, appel, e-mail envoyé juste avant…) :
+ * toutes les visites de cette IP, passées et futures, passent sous ce nom.
+ */
+function NameIp({ ip, onNamed }: { ip: string; onNamed: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [f, setF] = useState({ company: "", person: "", email: "" });
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  if (!open) return <div><button className="link-btn" onClick={() => setOpen(true)}>Je sais qui c&apos;est → nommer cette IP</button></div>;
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setErr("");
+    const res = await fetch("/api/ips", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ip, ...f }) });
+    const d = await res.json().catch(() => ({}));
+    setBusy(false);
+    if (!res.ok) return setErr(d.error || "Erreur");
+    setOpen(false);
+    onNamed();
+  };
+  return (
+    <form className="name-ip" onSubmit={save}>
+      <input placeholder="Entreprise" value={f.company} onChange={(e) => setF({ ...f, company: e.target.value })} autoFocus />
+      <input placeholder="Prénom Nom (facultatif)" value={f.person} onChange={(e) => setF({ ...f, person: e.target.value })} />
+      <input placeholder="E-mail (facultatif)" type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} />
+      {err && <div className="err">{err}</div>}
+      <div>
+        <button className="primary" disabled={busy || (!f.company.trim() && !f.email.trim())}>{busy ? "…" : "Enregistrer"}</button>{" "}
+        <button type="button" className="ghost" onClick={() => setOpen(false)}>Annuler</button>
+      </div>
+      <div className="muted">IP {ip} : toutes ses visites passées et futures passeront sous ce nom.</div>
+    </form>
   );
 }
 

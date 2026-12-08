@@ -79,6 +79,8 @@ export async function POST(req: NextRequest) {
     // IP impossible à identifier (registre injoignable, IP privée…) : la visite est quand même
     // enregistrée, sous "Non identifié" (masqué comme les FAI), pour que le suivi de l'installation reste juste.
     let identity = await identifyIp(ip);
+    // Box (pro ou perso) hors réseau mobile : son IP peut être apprise / reconnue.
+    const learnable = !!ip && !!identity?.isIsp && !SHARED_IP_NETWORK.test(`${identity.network ?? ""} ${identity.name}`);
     // IP non identifiable (box, 4G, VPN…) mais visiteur déjà contact HubSpot (cookie accepté) :
     // on rattache la visite à l'entreprise de ce contact. HubSpot est seulement lu.
     let known: HsContact | null = null;
@@ -89,10 +91,12 @@ export async function POST(req: NextRequest) {
         known = found.contact;
       }
     }
+    // IP déjà apprise (collègue reconnu, clic dans un e-mail Mailjet, IP nommée à la main).
+    if ((!identity || identity.isIsp) && learnable) identity = (await store.companyForIp(ip)) ?? identity;
     // Navigateur déjà rattaché à une entreprise lors d'une visite précédente : on la garde.
     if ((!identity || identity.isIsp) && (hit.visitorId || hit.hubspotutk || hit.ip)) {
       // L'IP sert aussi, sauf sur les réseaux mobiles où elle est partagée par des milliers d'abonnés.
-      const fixedIp = hit.ip && !SHARED_IP_NETWORK.test(identity?.network ?? "") ? hit.ip : null;
+      const fixedIp = learnable ? hit.ip : null;
       identity = (await store.knownCompanyFor(hit.visitorId, hit.hubspotutk, fixedIp)) ?? identity;
     }
     identity ??= {
@@ -103,6 +107,10 @@ export async function POST(req: NextRequest) {
     // Visiteur reconnu : ses visites passées restées anonymes (sous un FAI) lui sont rattachées.
     if (!identity.isIsp) {
       await store.reattribute(identity.key, hit.visitorId, hit.hubspotutk, hit.ip);
+    }
+    // Personne reconnue par son cookie depuis une box : le Radar retient que cette IP est celle de son entreprise.
+    if (!identity.isIsp && learnable && (known || (identity.source === "historique" && hit.visitorId))) {
+      await store.learnIp(ip, identity.key, known ? "cookie HubSpot" : "navigateur déjà reconnu", known?.name ?? null);
     }
     // Le visiteur reconnu est ajouté aux contacts de la fiche dans le Radar (pas dans HubSpot).
     if (known) {

@@ -2,7 +2,7 @@ import { neon } from "@neondatabase/serverless";
 import { computeScore, keyPagesRegex } from "./score";
 import type {
   Activity, ActivityInput, ActivityType, CompanyPatch, CompanyRow, Contact, ContactInput, Hit, IpIdentity, PageviewRow, Status,
-  VisitRaw, VisitorRow, Enrichment,
+  VisitRaw, VisitorRow, Enrichment, IpHint,
 } from "./types";
 import { ACTIVITY_TYPES, STATUSES } from "./types";
 
@@ -44,6 +44,17 @@ export interface Store {
   needsEnrichment(id: string): Promise<boolean>;
   /** complete = false : une source a échoué, on réessaiera à la prochaine visite. */
   enrichCompany(id: string, e: Enrichment, complete?: boolean): Promise<void>;
+
+  // Apprentissage des adresses IP (box pro / perso) : IP → entreprise
+  /** Mémorise qu'une IP appartient à une entreprise. Une IP vue pour deux entreprises différentes est
+   *  marquée « partagée » (coworking, Wi-Fi d'immeuble) et n'est plus utilisée. manual = nommée à la main. */
+  learnIp(ip: string, companyId: string, source: string, person: string | null, manual?: boolean): Promise<void>;
+  /** Entreprise apprise pour cette IP (90 jours, sans limite si nommée à la main). */
+  companyForIp(ip: string): Promise<IpIdentity | null>;
+  /** Passe sous cette entreprise les visites anonymes venues de cette IP (days = null : toutes). */
+  reattributeIp(companyId: string, ip: string, days: number | null): Promise<number>;
+  ensureCompany(identity: IpIdentity): Promise<void>;
+  contactByEmail(email: string): Promise<Contact | null>;
 }
 
 export type VisitorCompany = {
@@ -59,6 +70,7 @@ export function buildVisitors(
   rows: VisitRaw[],
   companies: Map<string, VisitorCompany>,
   people: Map<string, VisitorRow["people"]>,
+  ipHints: Map<string, IpHint> = new Map(),
 ): VisitorRow[] {
   const re = keyPagesRegex();
   const groups = new Map<string, VisitRaw[]>();
@@ -79,6 +91,7 @@ export function buildVisitors(
     out.push({
       key, companyId: last.companyId, companyName: c?.name ?? last.companyId, isIsp: c?.isIsp ?? true,
       people: c && !c.isIsp ? people.get(last.companyId) ?? [] : [],
+      ipHint: ipHints.get([...list].reverse().find((p) => p.ip)?.ip ?? "") ?? null,
       domain: c?.domain ?? null, status: c?.status ?? "nouveau", hubspotId: c?.hubspotId ?? null,
       hsOwner: c?.hsOwner ?? null, hsLifecycle: c?.hsLifecycle ?? null, headcount: c?.headcount ?? null, dirigeant: c?.dirigeant ?? null,
       city: c?.city ?? null, firstSeen: list[0].ts, lastSeen: last.ts, pageviews: list.length,
@@ -191,6 +204,15 @@ const SCHEMA = [
   `alter table companies add column if not exists hs_lifecycle text`,
   `alter table companies add column if not exists dirigeant text`,
   `alter table companies add column if not exists enriched_at timestamptz`,
+  `create table if not exists ip_names (
+    ip text primary key,
+    company_id text not null,
+    person text,
+    source text not null,
+    shared boolean not null default false,
+    manual boolean not null default false,
+    learned_at timestamptz not null default now()
+  )`,
   `create table if not exists contacts (
     id bigserial primary key,
     company_id text not null references companies(id) on delete cascade,
@@ -280,12 +302,13 @@ function pgStore(url: string): Store {
     },
     async listVisitors(since) {
       await migrate();
-      const [rows, comps, ppl] = await Promise.all([
+      const [rows, comps, ppl, ips] = await Promise.all([
         sql.query(`select company_id, visitor_id, session_id, ip, path, url, referrer, utm_source, utm_campaign, ts
                    from pageviews where ts > coalesce($1::timestamptz, now() - interval '90 days') order by ts desc limit 20000`,
                   [since ? since.toISOString() : null]),
         sql.query(`select id, name, is_isp, city, domain, status, hubspot_id, hs_owner, hs_lifecycle, headcount, dirigeant from companies`),
         sql.query(`select id, company_id, name, phone, email, jobtitle from contacts order by created_at`),
+        sql.query(`select ip, person, source, manual from ip_names where not shared`),
       ]);
       const raw: VisitRaw[] = rows.map((r) => ({
         companyId: r.company_id, visitorId: r.visitor_id, sessionId: r.session_id, ip: r.ip, path: r.path, url: r.url,
@@ -299,7 +322,7 @@ function pgStore(url: string): Store {
       return buildVisitors(raw, new Map(comps.map((c) => [c.id, {
         name: c.name, isIsp: c.is_isp, city: c.city, domain: c.domain, status: c.status, hubspotId: c.hubspot_id,
         hsOwner: c.hs_owner, hsLifecycle: c.hs_lifecycle, headcount: c.headcount, dirigeant: c.dirigeant,
-      }])), people);
+      }])), people, new Map(ips.map((r) => [r.ip, { person: r.person, source: r.source, manual: r.manual }])));
     },
     async claimDigest(day) {
       await migrate();
@@ -333,6 +356,55 @@ function pgStore(url: string): Store {
         await sql.query(`update companies set first_seen = least(first_seen, (select min(ts) from pageviews where company_id = $1)) where id = $1`, [companyId]);
       }
       return rows.length;
+    },
+    async learnIp(ip, companyId, source, person, manual = false) {
+      await migrate();
+      if (manual) {
+        await sql.query(
+          `insert into ip_names (ip, company_id, person, source, manual) values ($1,$2,$3,$4,true)
+           on conflict (ip) do update set company_id = excluded.company_id, person = excluded.person, source = excluded.source,
+             shared = false, manual = true, learned_at = now()`, [ip, companyId, person, source]);
+        return;
+      }
+      await sql.query(
+        `insert into ip_names (ip, company_id, person, source) values ($1,$2,$3,$4)
+         on conflict (ip) do update set
+           shared = ip_names.shared or ip_names.company_id <> excluded.company_id,
+           person = case when ip_names.company_id = excluded.company_id then coalesce(excluded.person, ip_names.person) else ip_names.person end,
+           source = case when ip_names.company_id = excluded.company_id then excluded.source else ip_names.source end,
+           learned_at = now()
+         where not ip_names.manual`, [ip, companyId, person, source]);
+    },
+    async companyForIp(ip) {
+      await migrate();
+      const [r] = await sql.query(
+        `select c.* from ip_names n join companies c on c.id = n.company_id
+         where n.ip = $1 and not n.shared and not c.is_isp and (n.manual or n.learned_at > now() - interval '90 days')`, [ip]);
+      return r ? { key: r.id, name: r.name, domain: r.domain, network: r.network, country: r.country, isIsp: false, source: "IP apprise" } : null;
+    },
+    async reattributeIp(companyId, ip, days) {
+      await migrate();
+      const rows = await sql.query(
+        `update pageviews p set company_id = $1 from companies c
+         where c.id = p.company_id and c.is_isp and p.ip = $2 and ($3::int is null or p.ts > now() - make_interval(days => $3::int))
+         returning p.id`, [companyId, ip, days]);
+      if (rows.length) {
+        await sql.query(`update companies set first_seen = least(first_seen, (select min(ts) from pageviews where company_id = $1)),
+          last_seen = greatest(last_seen, (select max(ts) from pageviews where company_id = $1)) where id = $1`, [companyId]);
+      }
+      return rows.length;
+    },
+    async ensureCompany(idt) {
+      await migrate();
+      await sql.query(
+        `insert into companies (id, name, domain, network, country, city, is_isp, first_seen, last_seen)
+         values ($1,$2,$3,$4,$5,null,$6,now(),now()) on conflict (id) do nothing`,
+        [idt.key, idt.name, idt.domain, idt.network, idt.country, idt.isIsp]);
+    },
+    async contactByEmail(email) {
+      await migrate();
+      const [r] = await sql.query(`select * from contacts where lower(email) = lower($1) order by created_at limit 1`, [email]);
+      return r ? toContact(r) : null;
     },
     async needsEnrichment(id) {
       await migrate();
@@ -492,6 +564,7 @@ function memoryStore(): Store {
   const contacts: Contact[] = [];
   const activities: Omit<Activity, "contactName">[] = [];
   const digests = new Set<string>();
+  const ipNames = new Map<string, { companyId: string; person: string | null; source: string; shared: boolean; manual: boolean; at: number }>();
   let nextId = 1;
   seed(companies, pvs, contacts, activities);
   const withName = (a: Omit<Activity, "contactName">): Activity => ({
@@ -559,7 +632,46 @@ function memoryStore(): Store {
           hsOwner: c.hsOwner, hsLifecycle: c.hsLifecycle, headcount: c.headcount, dirigeant: c.dirigeant,
         }])),
         people,
+        new Map([...ipNames].filter(([, n]) => !n.shared).map(([ip, n]) => [ip, { person: n.person, source: n.source, manual: n.manual }])),
       );
+    },
+    async learnIp(ip, companyId, source, person, manual = false) {
+      const cur = ipNames.get(ip);
+      if (manual || !cur) { ipNames.set(ip, { companyId, person, source, shared: false, manual, at: Date.now() }); return; }
+      if (cur.manual) return;
+      if (cur.companyId !== companyId) cur.shared = true;
+      else { cur.person = person ?? cur.person; cur.source = source; }
+      cur.at = Date.now();
+    },
+    async companyForIp(ip) {
+      const n = ipNames.get(ip);
+      const c = n && !n.shared && (n.manual || Date.now() - n.at < 90 * 86_400_000) ? companies.get(n.companyId) : undefined;
+      return c && !c.isIsp ? { key: c.id, name: c.name, domain: c.domain, network: c.network, country: c.country, isIsp: false, source: "IP apprise" } : null;
+    },
+    async reattributeIp(companyId, ip, days) {
+      let n = 0;
+      const since = days === null ? 0 : Date.now() - days * 86_400_000;
+      for (const p of pvs) {
+        if (p.ip === ip && p.companyId !== companyId && companies.get(p.companyId)?.isIsp && new Date(p.ts).getTime() > since) { p.companyId = companyId; n++; }
+      }
+      const c = companies.get(companyId);
+      for (const p of pvs) if (c && p.companyId === companyId) {
+        if (p.ts < c.firstSeen) c.firstSeen = p.ts;
+        if (p.ts > c.lastSeen) c.lastSeen = p.ts;
+      }
+      return n;
+    },
+    async ensureCompany(idt) {
+      if (companies.has(idt.key)) return;
+      const ts = new Date().toISOString();
+      companies.set(idt.key, {
+        id: idt.key, name: idt.name, domain: idt.domain, network: idt.network, country: idt.country, city: null,
+        isIsp: idt.isIsp, status: "nouveau", owner: "", notes: "", hubspotId: null, firstSeen: ts, lastSeen: ts,
+        siren: null, headcount: null, hsOwner: null, hsLifecycle: null, dirigeant: null, enrichedAt: null,
+      });
+    },
+    async contactByEmail(email) {
+      return contacts.find((c) => c.email.toLowerCase() === email.toLowerCase()) ?? null;
     },
     async needsEnrichment(id) {
       const c = companies.get(id);

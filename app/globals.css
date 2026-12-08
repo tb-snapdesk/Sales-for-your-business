@@ -198,3 +198,7 @@ input, select, textarea { font: inherit; padding: 7px 9px; border: 1px solid var
 .anon { color: #64748b; font-style: italic; }
 .reach { max-width: 280px; line-height: 1.45; }
 .reach a { white-space: nowrap; }
+.link-btn { background: none; border: 0; padding: 0; margin-top: 4px; color: #1d4ed8; font: inherit; cursor: pointer; text-decoration: underline; }
+.name-ip { display: grid; gap: 6px; margin-top: 6px; }
+.name-ip input { padding: 6px 8px; border: 1px solid #d0d5dd; border-radius: 6px; font: inherit; }
+.name-ip .err { color: #b42318; }
