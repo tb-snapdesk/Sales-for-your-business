@@ -2,14 +2,14 @@ import { getStore } from "./db";
 import type { VisitorRow } from "./types";
 
 /**
- * Récapitulatif quotidien par e-mail : qui a visité le site depuis la veille.
- * Envoi via Resend (RESEND_API_KEY). Destinataires : DIGEST_TO (virgules).
+ * Récapitulatif quotidien : qui a visité le site depuis la veille.
+ * Le contenu est préparé ici ; l'envoi est fait chaque matin par une tâche planifiée Claude, depuis Gmail
+ * (voir scripts/recap.mts). Destinataires : DIGEST_TO (virgules).
  */
 
 export const DEFAULT_TO = "tbrule@snapdesk.co,tmotti@snapdesk.co";
 export const recipients = () =>
   (process.env.DIGEST_TO || DEFAULT_TO).split(",").map((s) => s.trim()).filter(Boolean);
-const sender = () => process.env.DIGEST_FROM || "Radar prospects <radar@snapdesk.co>";
 
 export function radarUrl(): string {
   const prod = process.env.VERCEL_PROJECT_PRODUCTION_URL;
@@ -70,25 +70,8 @@ export async function buildDigest(now = new Date()) {
     ${notableAnon.length ? h2(`Visiteurs anonymes à surveiller (${notableAnon.length} sur ${anonymous.length})`) + table(notableAnon.map((v) => row(v, `Anonyme via ${v.companyName}`)).join("")) : ""}
     ${due.length ? h2(`Relances à faire aujourd'hui (${due.length})`) + `<ul>${due.map((c) => `<li><a href="${base}/?c=${encodeURIComponent(c.id)}" style="color:#1d4ed8">${esc(c.name)}</a></li>`).join("")}</ul>` : ""}
     <p style="margin-top:28px"><a href="${base}" style="background:#1d4ed8;color:#fff;padding:10px 16px;border-radius:8px;text-decoration:none">Ouvrir le Radar</a></p>
-    <p style="color:#94a3b8;font-size:12px;margin-top:24px">Récapitulatif automatique envoyé chaque matin à 9 h par le Radar prospects.</p>
+    <p style="color:#94a3b8;font-size:12px;margin-top:24px">Récapitulatif envoyé chaque matin par Claude à partir du Radar prospects.</p>
   </div>`;
 
   return { subject, html, counts: { visitors: visitors.length, known: known.length, anonymous: anonymous.length, pages, due: due.length } };
-}
-
-export async function sendDigest(to = recipients(), now = new Date()) {
-  const key = process.env.RESEND_API_KEY;
-  if (!key) throw new Error("RESEND_API_KEY manquante dans Vercel : impossible d'envoyer l'e-mail.");
-  const d = await buildDigest(now);
-  const res = await fetch("https://api.resend.com/emails", {
-    method: "POST",
-    headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
-    body: JSON.stringify({ from: sender(), to, subject: d.subject, html: d.html }),
-    signal: AbortSignal.timeout(15000),
-  });
-  if (!res.ok) {
-    const body = await res.json().catch(() => ({}));
-    throw new Error(`Envoi refusé par Resend (${res.status}) : ${(body as { message?: string }).message ?? "erreur inconnue"}`);
-  }
-  return d.counts;
 }
