@@ -146,6 +146,7 @@ function Contacts({ companyId, contacts, run }: { companyId: string; contacts: C
                 {c.notes && <div className="muted small">{c.notes}</div>}
               </div>
               <div className="row-actions">
+                <TrackedLink contactId={c.id} />
                 <button onClick={() => open(c)}>Modifier</button>
                 <button onClick={() => remove(c)}>Supprimer</button>
               </div>
@@ -251,5 +252,35 @@ function FollowUp({
         </>
       )}
     </section>
+  );
+}
+
+/**
+ * Lien suivi personnel : à coller dans un e-mail ou un message LinkedIn envoyé à ce contact.
+ * Quand il l'ouvre, le Radar sait que c'est lui (et reconnaît ensuite son navigateur).
+ */
+function TrackedLink({ contactId }: { contactId: string }) {
+  const [state, setState] = useState<"" | "copie" | "erreur">("");
+  const copy = async () => {
+    try {
+      const d = await fetch(`/api/contacts/${encodeURIComponent(contactId)}/link`, {
+        method: "POST", headers: { "content-type": "application/json" }, body: "{}",
+      }).then((r) => r.json());
+      if (!d.url) throw new Error();
+      try {
+        await navigator.clipboard.writeText(d.url);
+      } catch {
+        window.prompt("Copiez ce lien suivi :", d.url);
+      }
+      setState("copie");
+    } catch {
+      setState("erreur");
+    }
+    setTimeout(() => setState(""), 2500);
+  };
+  return (
+    <button onClick={copy} title="Copie un lien vers snapdesk.co propre à ce contact : quand il l'ouvre, le Radar le reconnaît.">
+      {state === "copie" ? "Lien copié ✓" : state === "erreur" ? "Erreur" : "Lien suivi"}
+    </button>
   );
 }

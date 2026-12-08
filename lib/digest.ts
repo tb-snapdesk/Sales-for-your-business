@@ -52,11 +52,22 @@ export async function buildDigest(now = new Date()) {
     <tr>
       <td style="padding:8px 10px;border-top:1px solid #eee">
         <a href="${base}/?c=${encodeURIComponent(v.companyId)}" style="color:#1d4ed8;font-weight:600;text-decoration:none">${esc(title)}</a>
-        <div style="color:#64748b;font-size:12px">${esc([v.city, v.source && `arrivé par ${v.source}`].filter(Boolean).join(" · "))}</div>
+        <div style="color:#64748b;font-size:12px">${esc([v.city, v.source && `arrivé par ${v.source}`].filter(Boolean).join(" · "))}</div>${reach(v)}
       </td>
       <td style="padding:8px 10px;border-top:1px solid #eee;text-align:right;white-space:nowrap">${v.pageviews} page${v.pageviews > 1 ? "s" : ""}${v.keyPageviews ? `<div style="color:#b45309;font-size:12px">${v.keyPageviews} clé${v.keyPageviews > 1 ? "s" : ""}</div>` : ""}</td>
       <td style="padding:8px 10px;border-top:1px solid #eee;color:#64748b;font-size:12px;white-space:nowrap">${time(v.lastSeen)}<div>${esc(v.lastPath)}</div></td>
     </tr>`;
+  // Comment joindre l'entreprise : contact du Radar, suivi HubSpot, dirigeant déclaré.
+  const reach = (v: VisitorRow) => {
+    if (v.isIsp) return "";
+    const p = v.people.find((x) => x.phone || x.email);
+    const parts = [
+      p && `${esc(p.name)} : ${[p.phone && `<a href="tel:${esc(p.phone.replace(/\s/g, ""))}">${esc(p.phone)}</a>`, p.email && `<a href="mailto:${esc(p.email)}">${esc(p.email)}</a>`].filter(Boolean).join(" · ")}`,
+      v.hubspotId && `HubSpot${v.hsOwner ? ` : suivi par ${esc(v.hsOwner)}` : ""}`,
+      !p && v.dirigeant && `dirigeant : ${esc(v.dirigeant)}`,
+    ].filter(Boolean);
+    return parts.length ? `<div style="font-size:12px;margin-top:2px">${parts.join(" — ")}</div>` : "";
+  };
   const table = (rows: string) => `<table style="width:100%;border-collapse:collapse;font-size:14px">${rows}</table>`;
   const h2 = (t: string) => `<h2 style="font-size:16px;margin:24px 0 8px">${t}</h2>`;
 
@@ -65,8 +76,8 @@ export async function buildDigest(now = new Date()) {
       <b>${visitors.length}</b> visiteur${visitors.length > 1 ? "s" : ""}, <b>${pages}</b> page${pages > 1 ? "s" : ""} vue${pages > 1 ? "s" : ""}.</p>
     ${h2(`Entreprises et personnes identifiées (${known.length})`)}
     ${known.length
-      ? table(known.map((v) => row(v, v.people.length ? `${v.companyName} : ${v.people.slice(0, 3).join(", ")}` : v.companyName)).join(""))
-      : `<p style="color:#64748b">Aucune hier. Les visiteurs se font connaître en remplissant un formulaire ou en cliquant dans un e-mail HubSpot.</p>`}
+      ? table(known.map((v) => row(v, v.people.length ? `${v.companyName} : ${v.people.slice(0, 3).map((x) => x.name).join(", ")}` : v.companyName)).join(""))
+      : `<p style="color:#64748b">Aucune hier. Les visiteurs se font connaître en laissant leur e-mail sur le site, en ouvrant un lien suivi ou en cliquant dans un e-mail HubSpot.</p>`}
     ${notableAnon.length ? h2(`Visiteurs anonymes à surveiller (${notableAnon.length} sur ${anonymous.length})`) + table(notableAnon.map((v) => row(v, `Anonyme via ${v.companyName}`)).join("")) : ""}
     ${due.length ? h2(`Relances à faire aujourd'hui (${due.length})`) + `<ul>${due.map((c) => `<li><a href="${base}/?c=${encodeURIComponent(c.id)}" style="color:#1d4ed8">${esc(c.name)}</a></li>`).join("")}</ul>` : ""}
     <p style="margin-top:28px"><a href="${base}" style="background:#1d4ed8;color:#fff;padding:10px 16px;border-radius:8px;text-decoration:none">Ouvrir le Radar</a></p>

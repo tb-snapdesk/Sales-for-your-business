@@ -57,6 +57,22 @@ export interface CompanyRow {
   score: number;
   contacts: number; // nombre de contacts enregistrés dans le Radar
   nextFollowUp: string | null; // prochaine relance à faire (date), s'il y en a une
+  // Enrichissement automatique (lecture HubSpot + annuaire public), stocké dans le Radar
+  siren: string | null;
+  headcount: string | null;
+  hsOwner: string | null;
+  hsLifecycle: string | null;
+  dirigeant: string | null; // « Prénom NOM (qualité) » du premier dirigeant déclaré
+  enrichedAt: string | null;
+}
+
+export interface Enrichment {
+  hubspotId?: string | null;
+  hsOwner?: string | null;
+  hsLifecycle?: string | null;
+  siren?: string | null;
+  headcount?: string | null;
+  dirigeant?: string | null;
 }
 
 export interface PageviewRow {
@@ -96,6 +112,7 @@ export interface Contact {
   linkedin: string;
   notes: string;
   hubspotId: string | null; // si le contact a été copié depuis HubSpot (lecture seule)
+  linkToken: string | null; // jeton du lien suivi personnel (?rdr=…)
   createdAt: string;
 }
 
@@ -138,7 +155,14 @@ export interface VisitorRow {
   companyId: string;
   companyName: string;
   isIsp: boolean;
-  people: string[]; // contacts du Radar rattachés à l'entreprise (visiteurs reconnus)
+  people: { id: string; name: string; phone: string; email: string; jobtitle: string }[]; // contacts du Radar de l'entreprise
+  domain: string | null;
+  status: Status;
+  hubspotId: string | null;
+  hsOwner: string | null;
+  hsLifecycle: string | null;
+  headcount: string | null;
+  dirigeant: string | null;
   city: string | null;
   firstSeen: string;
   lastSeen: string;

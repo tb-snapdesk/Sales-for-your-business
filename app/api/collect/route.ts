@@ -1,7 +1,8 @@
 import { NextRequest } from "next/server";
 import { after } from "next/server";
-import { getStore } from "@/lib/db";
+import { getStore, SHARED_IP_NETWORK } from "@/lib/db";
 import { identifyIp, isBot, normalizeKey } from "@/lib/enrich";
+import { enrich, findByToken, WEBMAIL } from "@/lib/identify";
 import { hubspot } from "@/lib/hubspot-server";
 import type { IpIdentity } from "@/lib/types";
 import type { HsContact } from "@/lib/hubspot";
@@ -72,8 +73,21 @@ export async function POST(req: NextRequest) {
     ts: new Date(),
   };
 
+  // Lien suivi personnel : ?rdr=… dans l'adresse de la page.
+  const token = url.searchParams.get("rdr")?.slice(0, 40) || null;
+
   // On répond tout de suite au navigateur ; l'identification se fait après la réponse.
   after(async () => {
+    const store = getStore();
+    // Lien suivi personnel (?rdr=…) envoyé à un contact : on sait exactement qui visite.
+    if (token) {
+      const t = await findByToken(token);
+      if (t) {
+        await store.recordHit(t.identity, hit);
+        await store.reattribute(t.identity.key, hit.visitorId, hit.hubspotutk, hit.ip);
+        return;
+      }
+    }
     // IP impossible à identifier (registre injoignable, IP privée…) : la visite est quand même
     // enregistrée, sous "Non identifié" (masqué comme les FAI), pour que le suivi de l'installation reste juste.
     let identity = await identifyIp(ip);
@@ -88,18 +102,19 @@ export async function POST(req: NextRequest) {
       }
     }
     // Navigateur déjà rattaché à une entreprise lors d'une visite précédente : on la garde.
-    if ((!identity || identity.isIsp) && (hit.visitorId || hit.hubspotutk)) {
-      identity = (await getStore().knownCompanyFor(hit.visitorId, hit.hubspotutk)) ?? identity;
+    if ((!identity || identity.isIsp) && (hit.visitorId || hit.hubspotutk || hit.ip)) {
+      // L'IP sert aussi, sauf sur les réseaux mobiles où elle est partagée par des milliers d'abonnés.
+      const fixedIp = hit.ip && !SHARED_IP_NETWORK.test(identity?.network ?? "") ? hit.ip : null;
+      identity = (await store.knownCompanyFor(hit.visitorId, hit.hubspotutk, fixedIp)) ?? identity;
     }
     identity ??= {
       key: "non-identifie", name: "Non identifié", domain: null, network: null,
       country: null, isIsp: true, source: "aucune",
     };
-    const store = getStore();
     await store.recordHit(identity, hit);
     // Visiteur reconnu : ses visites passées restées anonymes (sous un FAI) lui sont rattachées.
-    if (!identity.isIsp && (hit.visitorId || hit.hubspotutk)) {
-      await store.reattribute(identity.key, hit.visitorId, hit.hubspotutk);
+    if (!identity.isIsp) {
+      await store.reattribute(identity.key, hit.visitorId, hit.hubspotutk, hit.ip);
     }
     // Le visiteur reconnu est ajouté aux contacts de la fiche dans le Radar (pas dans HubSpot).
     if (known) {
@@ -112,12 +127,13 @@ export async function POST(req: NextRequest) {
         });
       }
     }
+    // Première visite d'une entreprise identifiée : on récupère de quoi la contacter.
+    if (!identity.isIsp && (await store.needsEnrichment(identity.key))) await enrich(identity);
   });
 
   return new Response(null, { status: 204, headers });
 }
 
-const WEBMAIL = /^(gmail|googlemail|hotmail|outlook|live|msn|yahoo|ymail|icloud|me|mac|aol|proton|protonmail|gmx|orange|wanadoo|free|sfr|neuf|laposte|bbox|numericable|club-internet)\./i;
 const utkCache = new Map<string, { at: number; value: { identity: IpIdentity; contact: HsContact } | null }>();
 
 /**
@@ -150,3 +166,4 @@ async function fromHubSpot(utk: string) {
   utkCache.set(utk, { at: Date.now(), value });
   return value;
 }
+

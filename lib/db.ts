@@ -2,7 +2,7 @@ import { neon } from "@neondatabase/serverless";
 import { computeScore, keyPagesRegex } from "./score";
 import type {
   Activity, ActivityInput, ActivityType, CompanyPatch, CompanyRow, Contact, ContactInput, Hit, IpIdentity, PageviewRow, Status,
-  VisitRaw, VisitorRow,
+  VisitRaw, VisitorRow, Enrichment,
 } from "./types";
 import { ACTIVITY_TYPES, STATUSES } from "./types";
 
@@ -37,16 +37,33 @@ export interface Store {
   /** Annule la réservation si l'envoi a échoué, pour réessayer. */
   releaseDigest(day: string): Promise<void>;
   /** Entreprise (hors FAI) à laquelle ce navigateur a déjà été rattaché, s'il y en a une. */
-  knownCompanyFor(visitorId: string | null, hubspotutk: string | null): Promise<IpIdentity | null>;
-  /** Rattache à cette entreprise les visites passées du même navigateur restées sous un FAI. */
-  reattribute(companyId: string, visitorId: string | null, hubspotutk: string | null): Promise<number>;
+  knownCompanyFor(visitorId: string | null, hubspotutk: string | null, ip?: string | null): Promise<IpIdentity | null>;
+  /** Rattache à cette entreprise les visites passées du même navigateur (ou de la même IP fixe) restées sous un FAI. */
+  reattribute(companyId: string, visitorId: string | null, hubspotutk: string | null, ip?: string | null): Promise<number>;
+  /** Enrichissement automatique (HubSpot lu, annuaire public) : enregistré dans le Radar. */
+  needsEnrichment(id: string): Promise<boolean>;
+  /** Crée la fiche entreprise si elle n'existe pas encore (lead venu du formulaire du site). */
+  ensureCompany(identity: IpIdentity): Promise<void>;
+  /** complete = false : une source a échoué, on réessaiera à la prochaine visite. */
+  enrichCompany(id: string, e: Enrichment, complete?: boolean): Promise<void>;
+  /** Lien suivi personnel d'un contact (jeton créé au besoin) et contact correspondant à un jeton. */
+  contactLinkToken(contactId: string): Promise<string | null>;
+  contactByToken(token: string): Promise<Contact | null>;
 }
+
+export type VisitorCompany = {
+  name: string; isIsp: boolean; city: string | null; domain: string | null; status: Status; hubspotId: string | null;
+  hsOwner: string | null; hsLifecycle: string | null; headcount: string | null; dirigeant: string | null;
+};
+
+/** Réseaux mobiles (IP partagées entre des milliers d'abonnés) : on ne s'en sert jamais pour reconnaître quelqu'un. */
+export const SHARED_IP_NETWORK = /mobile|gprs|umts|lte|cgn|3g|4g|5g/i;
 
 /** Regroupe les pages vues par visiteur : cookie visiteur, sinon IP, sinon entreprise + jour. */
 export function buildVisitors(
   rows: VisitRaw[],
-  companies: Map<string, { name: string; isIsp: boolean; city: string | null }>,
-  people: Map<string, string[]>,
+  companies: Map<string, VisitorCompany>,
+  people: Map<string, VisitorRow["people"]>,
 ): VisitorRow[] {
   const re = keyPagesRegex();
   const groups = new Map<string, VisitRaw[]>();
@@ -67,6 +84,8 @@ export function buildVisitors(
     out.push({
       key, companyId: last.companyId, companyName: c?.name ?? last.companyId, isIsp: c?.isIsp ?? true,
       people: c && !c.isIsp ? people.get(last.companyId) ?? [] : [],
+      domain: c?.domain ?? null, status: c?.status ?? "nouveau", hubspotId: c?.hubspotId ?? null,
+      hsOwner: c?.hsOwner ?? null, hsLifecycle: c?.hsLifecycle ?? null, headcount: c?.headcount ?? null, dirigeant: c?.dirigeant ?? null,
       city: c?.city ?? null, firstSeen: list[0].ts, lastSeen: last.ts, pageviews: list.length,
       sessions: new Set(list.map((p) => sessionKey(p.sessionId, p.ts))).size,
       keyPageviews: list.filter((p) => re.test(p.path)).length,
@@ -171,6 +190,14 @@ const SCHEMA = [
   `alter table pageviews add column if not exists ip text`,
   // Récapitulatifs envoyés (un par jour, pour ne jamais l'envoyer deux fois).
   `create table if not exists digests (day date primary key, sent_at timestamptz not null default now())`,
+  `alter table companies add column if not exists siren text`,
+  `alter table companies add column if not exists headcount text`,
+  `alter table companies add column if not exists hs_owner text`,
+  `alter table companies add column if not exists hs_lifecycle text`,
+  `alter table companies add column if not exists dirigeant text`,
+  `alter table companies add column if not exists enriched_at timestamptz`,
+  `alter table contacts add column if not exists link_token text`,
+  `create unique index if not exists contacts_link_token on contacts (link_token)`,
   `create table if not exists contacts (
     id bigserial primary key,
     company_id text not null references companies(id) on delete cascade,
@@ -218,6 +245,8 @@ function pgStore(url: string): Store {
       pageviews: Number(r.pv ?? 0), sessions: Number(r.sessions ?? 0), keyPageviews: Number(r.key_pv ?? 0), score: 0,
       contacts: Number(r.n_contacts ?? 0),
       nextFollowUp: r.next_follow_up ? new Date(r.next_follow_up).toISOString() : null,
+      siren: r.siren ?? null, headcount: r.headcount ?? null, hsOwner: r.hs_owner ?? null, hsLifecycle: r.hs_lifecycle ?? null,
+      dirigeant: r.dirigeant ?? null, enrichedAt: r.enriched_at ? new Date(r.enriched_at).toISOString() : null,
     };
     c.score = computeScore(c);
     return c;
@@ -262,16 +291,22 @@ function pgStore(url: string): Store {
         sql.query(`select company_id, visitor_id, session_id, ip, path, url, referrer, utm_source, utm_campaign, ts
                    from pageviews where ts > coalesce($1::timestamptz, now() - interval '90 days') order by ts desc limit 20000`,
                   [since ? since.toISOString() : null]),
-        sql.query(`select id, name, is_isp, city from companies`),
-        sql.query(`select company_id, name from contacts order by created_at`),
+        sql.query(`select id, name, is_isp, city, domain, status, hubspot_id, hs_owner, hs_lifecycle, headcount, dirigeant from companies`),
+        sql.query(`select id, company_id, name, phone, email, jobtitle from contacts order by created_at`),
       ]);
       const raw: VisitRaw[] = rows.map((r) => ({
         companyId: r.company_id, visitorId: r.visitor_id, sessionId: r.session_id, ip: r.ip, path: r.path, url: r.url,
         referrer: r.referrer, utmSource: r.utm_source, utmCampaign: r.utm_campaign, ts: new Date(r.ts).toISOString(),
       }));
-      const people = new Map<string, string[]>();
-      for (const k of ppl) (people.get(k.company_id) ?? people.set(k.company_id, []).get(k.company_id)!).push(k.name);
-      return buildVisitors(raw, new Map(comps.map((c) => [c.id, { name: c.name, isIsp: c.is_isp, city: c.city }])), people);
+      const people = new Map<string, VisitorRow["people"]>();
+      for (const k of ppl) {
+        (people.get(k.company_id) ?? people.set(k.company_id, []).get(k.company_id)!)
+          .push({ id: String(k.id), name: k.name, phone: k.phone, email: k.email, jobtitle: k.jobtitle });
+      }
+      return buildVisitors(raw, new Map(comps.map((c) => [c.id, {
+        name: c.name, isIsp: c.is_isp, city: c.city, domain: c.domain, status: c.status, hubspotId: c.hubspot_id,
+        hsOwner: c.hs_owner, hsLifecycle: c.hs_lifecycle, headcount: c.headcount, dirigeant: c.dirigeant,
+      }])), people);
     },
     async claimDigest(day) {
       await migrate();
@@ -281,27 +316,63 @@ function pgStore(url: string): Store {
     async releaseDigest(day) {
       await sql.query(`delete from digests where day = $1`, [day]);
     },
-    async knownCompanyFor(visitorId, hubspotutk) {
-      if (!visitorId && !hubspotutk) return null;
+    async knownCompanyFor(visitorId, hubspotutk, ip) {
+      if (!visitorId && !hubspotutk && !ip) return null;
       await migrate();
+      // Même navigateur (cookie), même cookie HubSpot, ou même IP fixe dans les 7 derniers jours.
       const [r] = await sql.query(
         `select c.* from pageviews p join companies c on c.id = p.company_id
-         where not c.is_isp and ((p.visitor_id is not null and p.visitor_id = $1) or (p.hubspotutk is not null and p.hubspotutk = $2))
-         order by p.ts desc limit 1`, [visitorId, hubspotutk]);
+         where not c.is_isp and ((p.visitor_id is not null and p.visitor_id = $1) or (p.hubspotutk is not null and p.hubspotutk = $2)
+           or ($3::text is not null and p.ip = $3 and p.ts > now() - interval '7 days'))
+         order by p.ts desc limit 1`, [visitorId, hubspotutk, ip ?? null]);
       return r ? { key: r.id, name: r.name, domain: r.domain, network: r.network, country: r.country, isIsp: false, source: "historique" } : null;
     },
-    async reattribute(companyId, visitorId, hubspotutk) {
-      if (!visitorId && !hubspotutk) return 0;
+    async reattribute(companyId, visitorId, hubspotutk, ip) {
+      if (!visitorId && !hubspotutk && !ip) return 0;
       await migrate();
       const rows = await sql.query(
         `update pageviews p set company_id = $1 from companies c
          where c.id = p.company_id and c.is_isp and p.company_id <> $1
-           and ((p.visitor_id is not null and p.visitor_id = $2) or (p.hubspotutk is not null and p.hubspotutk = $3))
-         returning p.id`, [companyId, visitorId, hubspotutk]);
+           and ((p.visitor_id is not null and p.visitor_id = $2) or (p.hubspotutk is not null and p.hubspotutk = $3)
+             or ($4::text is not null and p.ip = $4 and p.ts > now() - interval '7 days' and coalesce(c.network, '') !~* $5))
+         returning p.id`, [companyId, visitorId, hubspotutk, ip ?? null, SHARED_IP_NETWORK.source]);
       if (rows.length) {
         await sql.query(`update companies set first_seen = least(first_seen, (select min(ts) from pageviews where company_id = $1)) where id = $1`, [companyId]);
       }
       return rows.length;
+    },
+    async ensureCompany(idt) {
+      await migrate();
+      await sql.query(
+        `insert into companies (id, name, domain, network, country, city, is_isp, first_seen, last_seen)
+         values ($1,$2,$3,$4,$5,null,$6,now(),now()) on conflict (id) do nothing`,
+        [idt.key, idt.name, idt.domain, idt.network, idt.country, idt.isIsp]);
+    },
+    async needsEnrichment(id) {
+      await migrate();
+      const [r] = await sql.query(`select 1 from companies where id = $1 and not is_isp and enriched_at is null`, [id]);
+      return !!r;
+    },
+    async enrichCompany(id, e, complete = true) {
+      await migrate();
+      await sql.query(
+        `update companies set enriched_at = case when $8 then now() else enriched_at end,
+           hubspot_id = coalesce(hubspot_id, $2), hs_owner = coalesce($3, hs_owner), hs_lifecycle = coalesce($4, hs_lifecycle),
+           siren = coalesce($5, siren), headcount = coalesce($6, headcount), dirigeant = coalesce($7, dirigeant)
+         where id = $1`,
+        [id, e.hubspotId ?? null, e.hsOwner ?? null, e.hsLifecycle ?? null, e.siren ?? null, e.headcount ?? null, e.dirigeant ?? null, complete]);
+    },
+    async contactLinkToken(contactId) {
+      await migrate();
+      const token = crypto.randomUUID().replace(/-/g, "").slice(0, 12);
+      const [r] = await sql.query(
+        `update contacts set link_token = coalesce(link_token, $2) where id = $1 returning link_token`, [contactId, token]);
+      return r?.link_token ?? null;
+    },
+    async contactByToken(token) {
+      await migrate();
+      const [r] = await sql.query(`select * from contacts where link_token = $1`, [token]);
+      return r ? toContact(r) : null;
     },
     async listCompanies({ includeIsp }) {
       await migrate();
@@ -421,7 +492,7 @@ function pgStore(url: string): Store {
 function toContact(r: any): Contact {
   return {
     id: String(r.id), companyId: r.company_id, name: r.name, jobtitle: r.jobtitle, email: r.email, phone: r.phone,
-    linkedin: r.linkedin, notes: r.notes, hubspotId: r.hubspot_id, createdAt: new Date(r.created_at).toISOString(),
+    linkedin: r.linkedin, notes: r.notes, hubspotId: r.hubspot_id, linkToken: r.link_token ?? null, createdAt: new Date(r.created_at).toISOString(),
   };
 }
 function toActivity(r: any): Activity {
@@ -484,7 +555,7 @@ function memoryStore(): Store {
         companies.set(idt.key, {
           id: idt.key, name: idt.name, domain: idt.domain, network: idt.network,
           country: hit.country ?? idt.country, city: hit.city, isIsp: idt.isIsp,
-          status: "nouveau", owner: "", notes: "", hubspotId: null, firstSeen: ts, lastSeen: ts,
+          status: "nouveau", owner: "", notes: "", hubspotId: null, firstSeen: ts, lastSeen: ts, siren: null, headcount: null, hsOwner: null, hsLifecycle: null, dirigeant: null, enrichedAt: null,
         });
       }
       pvs.push({
@@ -502,24 +573,65 @@ function memoryStore(): Store {
       digests.delete(day);
     },
     async listVisitors(since) {
-      const people = new Map<string, string[]>();
-      for (const k of contacts) (people.get(k.companyId) ?? people.set(k.companyId, []).get(k.companyId)!).push(k.name);
+      const people = new Map<string, VisitorRow["people"]>();
+      for (const k of contacts) {
+        (people.get(k.companyId) ?? people.set(k.companyId, []).get(k.companyId)!)
+          .push({ id: k.id, name: k.name, phone: k.phone, email: k.email, jobtitle: k.jobtitle });
+      }
       return buildVisitors(
         pvs.filter((p) => !since || p.ts >= since.toISOString()).map((p) => ({ ...p, utmSource: p.utmSource, utmCampaign: p.utmCampaign, ip: p.ip ?? null })),
-        new Map([...companies.values()].map((c) => [c.id, { name: c.name, isIsp: c.isIsp, city: c.city }])),
+        new Map([...companies.values()].map((c) => [c.id, {
+          name: c.name, isIsp: c.isIsp, city: c.city, domain: c.domain, status: c.status, hubspotId: c.hubspotId,
+          hsOwner: c.hsOwner, hsLifecycle: c.hsLifecycle, headcount: c.headcount, dirigeant: c.dirigeant,
+        }])),
         people,
       );
     },
-    async knownCompanyFor(visitorId, hubspotutk) {
-      const match = (p: MemPv) => (!!visitorId && p.visitorId === visitorId) || (!!hubspotutk && p.hubspotutk === hubspotutk);
+    async ensureCompany(idt) {
+      if (companies.has(idt.key)) return;
+      const ts = new Date().toISOString();
+      companies.set(idt.key, {
+        id: idt.key, name: idt.name, domain: idt.domain, network: idt.network, country: idt.country, city: null,
+        isIsp: idt.isIsp, status: "nouveau", owner: "", notes: "", hubspotId: null, firstSeen: ts, lastSeen: ts,
+        siren: null, headcount: null, hsOwner: null, hsLifecycle: null, dirigeant: null, enrichedAt: null,
+      });
+    },
+    async needsEnrichment(id) {
+      const c = companies.get(id);
+      return !!c && !c.isIsp && !c.enrichedAt;
+    },
+    async enrichCompany(id, e, complete = true) {
+      const c = companies.get(id);
+      if (!c) return;
+      if (complete) c.enrichedAt = new Date().toISOString();
+      c.hubspotId ??= e.hubspotId ?? null;
+      c.hsOwner = e.hsOwner ?? c.hsOwner; c.hsLifecycle = e.hsLifecycle ?? c.hsLifecycle;
+      c.siren = e.siren ?? c.siren; c.headcount = e.headcount ?? c.headcount; c.dirigeant = e.dirigeant ?? c.dirigeant;
+    },
+    async contactLinkToken(contactId) {
+      const c = contacts.find((x) => x.id === contactId);
+      if (!c) return null;
+      c.linkToken ??= crypto.randomUUID().replace(/-/g, "").slice(0, 12);
+      return c.linkToken;
+    },
+    async contactByToken(token) {
+      return contacts.find((c) => c.linkToken === token) ?? null;
+    },
+    async knownCompanyFor(visitorId, hubspotutk, ip) {
+      const recent = Date.now() - 7 * 86_400_000;
+      const match = (p: MemPv) => (!!visitorId && p.visitorId === visitorId) || (!!hubspotutk && p.hubspotutk === hubspotutk)
+        || (!!ip && p.ip === ip && new Date(p.ts).getTime() > recent);
       const p = [...pvs].reverse().find((x) => match(x) && !companies.get(x.companyId)?.isIsp);
       const c = p && companies.get(p.companyId);
       return c ? { key: c.id, name: c.name, domain: c.domain, network: c.network, country: c.country, isIsp: false, source: "historique" } : null;
     },
-    async reattribute(companyId, visitorId, hubspotutk) {
+    async reattribute(companyId, visitorId, hubspotutk, ip) {
       let n = 0;
+      const recent = Date.now() - 7 * 86_400_000;
       for (const p of pvs) {
-        const same = (!!visitorId && p.visitorId === visitorId) || (!!hubspotutk && p.hubspotutk === hubspotutk);
+        const from = companies.get(p.companyId);
+        const same = (!!visitorId && p.visitorId === visitorId) || (!!hubspotutk && p.hubspotutk === hubspotutk)
+          || (!!ip && p.ip === ip && new Date(p.ts).getTime() > recent && !SHARED_IP_NETWORK.test(from?.network ?? ""));
         if (same && p.companyId !== companyId && companies.get(p.companyId)?.isIsp) { p.companyId = companyId; n++; }
       }
       return n;
@@ -561,7 +673,7 @@ function memoryStore(): Store {
     async createContact(companyId, c) {
       const contact: Contact = {
         id: `m${nextId++}`, companyId, name: c.name, jobtitle: c.jobtitle ?? "", email: c.email ?? "", phone: c.phone ?? "",
-        linkedin: c.linkedin ?? "", notes: c.notes ?? "", hubspotId: c.hubspotId ?? null, createdAt: new Date().toISOString(),
+        linkedin: c.linkedin ?? "", notes: c.notes ?? "", hubspotId: c.hubspotId ?? null, linkToken: null, createdAt: new Date().toISOString(),
       };
       contacts.push(contact);
       return contact;
@@ -642,7 +754,7 @@ function seed(
       id, name, domain, network, country: "FR", city, isIsp, status,
       owner: status === "contacte" || status === "en_recherche" ? "Thomas" : "",
       notes: status === "en_recherche" ? "Cherche 15-20 postes pour mars, budget à confirmer." : "",
-      hubspotId: id === "cabinet-vasseur-avocats" ? "9002" : null, firstSeen: times[0], lastSeen: times[times.length - 1],
+      hubspotId: id === "cabinet-vasseur-avocats" ? "9002" : null, firstSeen: times[0], lastSeen: times[times.length - 1], siren: null, headcount: null, hsOwner: null, hsLifecycle: null, dirigeant: null, enrichedAt: null,
     });
     for (const [path, title, hoursAgo, sid] of views) {
       pvs.push({
@@ -657,7 +769,7 @@ function seed(
   contacts.push({
     id: "d1", companyId: "meridia-software", name: "Claire Martin", jobtitle: "Office manager",
     email: "claire.martin@meridia.example", phone: "01 23 45 67 89", linkedin: "", notes: "Décide avec le DAF.",
-    hubspotId: "501", createdAt: new Date(now - 5 * day).toISOString(),
+    hubspotId: "501", linkToken: "demo-claire", createdAt: new Date(now - 5 * day).toISOString(),
   });
   activities.push(
     { id: "da1", companyId: "meridia-software", contactId: "d1", type: "appel", body: "Premier appel : 15-20 postes, Paris 2e ou 9e, arrivée en mars.",

@@ -196,3 +196,5 @@ input, select, textarea { font: inherit; padding: 7px 9px; border: 1px solid var
 .views button.on { background: #111827; color: #fff; border-color: #111827; }
 .visitor-name { font-weight: 600; }
 .anon { color: #64748b; font-style: italic; }
+.reach { max-width: 280px; line-height: 1.45; }
+.reach a { white-space: nowrap; }

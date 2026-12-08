@@ -33,7 +33,7 @@ export default function Dashboard({ hubspotPortalId }: { hubspotPortalId: string
   const [filter, setFilter] = useState<Status | "all" | "relances">("all");
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
-  const [view, setView] = useState<"entreprises" | "visiteurs">("entreprises");
+  const [view, setView] = useState<"entreprises" | "visiteurs">("visiteurs");
 
   // Lien direct vers une fiche (utilisé par le champ "Radar - Fiche" dans HubSpot)
   useEffect(() => {
@@ -223,8 +223,9 @@ function Visitors({ selected, onSelect }: { selected: string | null; onSelect: (
     <div>
       <section className="toolbar">
         <p className="muted small">
-          Chaque ligne est un navigateur (cookie accepté) ou une adresse IP. « Anonyme » : personne ni entreprise connue pour l&apos;instant ;
-          dès qu&apos;il remplit un formulaire ou clique dans un e-mail HubSpot, ses visites passent sous son nom.
+          Tous les visiteurs du site, connus de HubSpot ou non. Chaque ligne est un navigateur (cookie accepté) ou une adresse IP.
+          « Anonyme » : personne ni entreprise connue pour l&apos;instant ; dès qu&apos;il laisse son e-mail (formulaire du site),
+          ouvre un lien suivi ou clique dans un e-mail HubSpot, ses visites passent sous son nom.
         </p>
         <div className="toolbar-right">
           <label className="check"><input type="checkbox" checked={onlyKnown} onChange={(e) => setOnlyKnown(e.target.checked)} /> Seulement les identifiés</label>
@@ -235,12 +236,12 @@ function Visitors({ selected, onSelect }: { selected: string | null; onSelect: (
         <thead>
           <tr>
             <th>Visiteur</th><th>Ville</th><th className="num">Visites</th><th className="num">Pages</th>
-            <th className="num">Pages clés</th><th>Arrivé par</th><th>Dernière visite</th><th>IP</th>
+            <th className="num">Pages clés</th><th>Comment le joindre</th><th>Arrivé par</th><th>Dernière visite</th><th>IP</th>
           </tr>
         </thead>
         <tbody>
-          {rows === null && <tr><td colSpan={8} className="empty">Chargement…</td></tr>}
-          {rows !== null && !list.length && <tr><td colSpan={8} className="empty">Aucun visiteur.</td></tr>}
+          {rows === null && <tr><td colSpan={9} className="empty">Chargement…</td></tr>}
+          {rows !== null && !list.length && <tr><td colSpan={9} className="empty">Aucun visiteur.</td></tr>}
           {list.map((v) => (
             <tr key={v.key} className={selected === v.companyId ? "sel" : ""} onClick={() => onSelect(v.companyId)}>
               <td>
@@ -250,7 +251,8 @@ function Visitors({ selected, onSelect }: { selected: string | null; onSelect: (
                   <div className="visitor-name">{v.companyName}</div>
                 )}
                 <div className="muted small">
-                  {v.isIsp ? `via ${v.companyName}` : v.people.length ? `contact${v.people.length > 1 ? "s" : ""} : ${v.people.slice(0, 2).join(", ")}` : "entreprise identifiée"}
+                  {v.isIsp ? `via ${v.companyName}` : [v.headcount, v.domain].filter(Boolean).join(" · ") || "entreprise identifiée"}
+                  {!v.isIsp && v.status !== "nouveau" && <> · {statusLabel(v.status)}</>}
                   {!v.cookie && " · sans cookie"}
                 </div>
               </td>
@@ -258,6 +260,7 @@ function Visitors({ selected, onSelect }: { selected: string | null; onSelect: (
               <td className="num">{v.sessions}</td>
               <td className="num">{v.pageviews}</td>
               <td className="num">{v.keyPageviews || "–"}</td>
+              <td className="small reach" onClick={(e) => (e.target as HTMLElement).closest("a") && e.stopPropagation()}><Reach v={v} /></td>
               <td className="small">{v.source ?? <span className="muted">direct</span>}</td>
               <td title={fmt(v.lastSeen)}>{timeAgo(v.lastSeen)}<div className="muted small">{v.lastPath}</div></td>
               <td className="small muted">{v.ip ?? "–"}</td>
@@ -266,6 +269,50 @@ function Visitors({ selected, onSelect }: { selected: string | null; onSelect: (
         </tbody>
       </table>
     </div>
+  );
+}
+
+/** Indication concrète pour joindre ce visiteur, de la plus directe à la plus indirecte. */
+function Reach({ v }: { v: VisitorRow }) {
+  const hs = v.hubspotId ? (
+    <div><span className="pill pill-hs" style={{ marginLeft: 0 }}>HubSpot</span>{" "}
+      {v.hsOwner ? `suivi par ${v.hsOwner}` : "déjà dans HubSpot"}{v.hsLifecycle ? ` · ${v.hsLifecycle}` : ""}</div>
+  ) : null;
+  if (v.isIsp) {
+    return (
+      <span className="muted">
+        Pas encore identifiable{v.keyPageviews ? " — intéressé (pages clés)" : ""}. Il se révélera s&apos;il laisse son e-mail
+        sur le site ou ouvre un lien suivi.
+      </span>
+    );
+  }
+  const p = v.people.find((x) => x.phone || x.email) ?? v.people[0];
+  if (p) {
+    return (
+      <>
+        <div><b>{p.name}</b>{p.jobtitle && <span className="muted"> · {p.jobtitle}</span>}</div>
+        <div>
+          {p.phone && <a href={`tel:${p.phone.replace(/\s/g, "")}`}>{p.phone}</a>}
+          {p.phone && p.email && " · "}
+          {p.email && <a href={`mailto:${p.email}`}>{p.email}</a>}
+          {!p.phone && !p.email && <span className="muted">coordonnées à compléter</span>}
+        </div>
+        {v.people.length > 1 && <div className="muted">+ {v.people.length - 1} autre{v.people.length > 2 ? "s" : ""} contact{v.people.length > 2 ? "s" : ""}</div>}
+        {hs}
+      </>
+    );
+  }
+  const linkedin = `https://www.linkedin.com/search/results/people/?keywords=${encodeURIComponent(
+    `${v.companyName.replace(/\(.*?\)/g, "")} office manager OR DAF OR RH OR CEO`)}`;
+  return (
+    <>
+      {hs}
+      {v.dirigeant && <div>Dirigeant : <b>{v.dirigeant}</b></div>}
+      <div>
+        <a href={linkedin} target="_blank" rel="noreferrer">Trouver le décideur sur LinkedIn</a>
+        {v.domain && <> · <a href={`https://${v.domain.replace(/^www\./, "")}`} target="_blank" rel="noreferrer">site</a></>}
+      </div>
+    </>
   );
 }
 
