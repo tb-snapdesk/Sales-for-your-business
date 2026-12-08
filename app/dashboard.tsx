@@ -246,10 +246,10 @@ function Visitors({ selected, onSelect }: { selected: string | null; onSelect: (
                 {v.isIsp ? (
                   <div className="anon">Anonyme</div>
                 ) : (
-                  <div className="visitor-name">{v.people.length ? v.people.slice(0, 2).join(", ") : v.companyName}</div>
+                  <div className="visitor-name">{v.companyName}</div>
                 )}
                 <div className="muted small">
-                  {v.isIsp ? `via ${v.companyName}` : v.people.length ? v.companyName : "entreprise identifiée"}
+                  {v.isIsp ? `via ${v.companyName}` : v.people.length ? `contact${v.people.length > 1 ? "s" : ""} : ${v.people.slice(0, 2).join(", ")}` : "entreprise identifiée"}
                   {!v.cookie && " · sans cookie"}
                 </div>
               </td>

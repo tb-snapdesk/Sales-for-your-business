@@ -148,6 +148,16 @@ Tout est enregistré **dans la base du Radar**, jamais dans HubSpot.
 - **Dans la liste** : colonne « Relance » (orange aujourd'hui, rouge en retard), nombre de contacts sous le nom,
   et la carte « Relances à faire » filtre les entreprises à relancer.
 
+## Étape 4 : aller plus loin gratuitement
+
+- **Vue « Visiteurs »** : une ligne par navigateur (cookie accepté) ou par adresse IP, avec ses visites, ses pages clés,
+  la campagne ou le site d'où il vient et son IP. Les anonymes y apparaissent aussi.
+- **Historique rattaché après coup** : dès qu'un visiteur est reconnu (formulaire rempli, clic dans un e-mail HubSpot),
+  ses visites passées restées anonymes passent sous son entreprise, et ses visites suivantes aussi, quelle que soit sa connexion.
+- **Données publiques de l'entreprise** (API « Recherche d'entreprises » de l'État, gratuite) : SIREN, effectif, activité,
+  siège et dirigeants déclarés, avec un bouton pour ajouter un dirigeant aux contacts du Radar.
+- Rien n'est supprimé automatiquement, sauf l'adresse IP au bout de 30 jours (`IP_RETENTION_DAYS`).
+
 ## Feuille de route
 
 | Étape | Contenu | Outils |
