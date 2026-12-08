@@ -73,6 +73,8 @@ const ISP_DOMAINS: [RegExp, string][] = [
   [/(^|\.)(sfr\.(fr|com|net)|gaoland\.net|numericable\.fr|ldcom\.fr|altice\.fr)$/, "SFR"],
   [/(^|\.)(bouyguestelecom\.fr|bytel\.fr|bouygtel\.fr)$/, "Bouygues Telecom"],
   [/(^|\.)unyc\.(io|fr|com)$/, "Unyc"],
+  [/(^|\.)ipefix\.(net|fr|com)$/, "Ipefix"],
+  [/(^|\.)lebara\.(com|fr|net)$/, "Lebara"],
   [/(^|\.)(completel\.fr|colt\.net)$/, "Colt / Completel"],
 ];
 
