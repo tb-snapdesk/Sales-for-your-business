@@ -77,7 +77,7 @@ export async function buildDigest(now = new Date()) {
     ${h2(`Entreprises et personnes identifiées (${known.length})`)}
     ${known.length
       ? table(known.map((v) => row(v, v.people.length ? `${v.companyName} : ${v.people.slice(0, 3).map((x) => x.name).join(", ")}` : v.companyName)).join(""))
-      : `<p style="color:#64748b">Aucune hier. Les visiteurs se font connaître en laissant leur e-mail sur le site, en ouvrant un lien suivi ou en cliquant dans un e-mail HubSpot.</p>`}
+      : `<p style="color:#64748b">Aucune hier. Les visiteurs se font connaître en remplissant un formulaire HubSpot ou en cliquant dans un e-mail HubSpot.</p>`}
     ${notableAnon.length ? h2(`Visiteurs anonymes à surveiller (${notableAnon.length} sur ${anonymous.length})`) + table(notableAnon.map((v) => row(v, `Anonyme via ${v.companyName}`)).join("")) : ""}
     ${due.length ? h2(`Relances à faire aujourd'hui (${due.length})`) + `<ul>${due.map((c) => `<li><a href="${base}/?c=${encodeURIComponent(c.id)}" style="color:#1d4ed8">${esc(c.name)}</a></li>`).join("")}</ul>` : ""}
     <p style="margin-top:28px"><a href="${base}" style="background:#1d4ed8;color:#fff;padding:10px 16px;border-radius:8px;text-decoration:none">Ouvrir le Radar</a></p>

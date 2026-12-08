@@ -224,8 +224,8 @@ function Visitors({ selected, onSelect }: { selected: string | null; onSelect: (
       <section className="toolbar">
         <p className="muted small">
           Tous les visiteurs du site, connus de HubSpot ou non. Chaque ligne est un navigateur (cookie accepté) ou une adresse IP.
-          « Anonyme » : personne ni entreprise connue pour l&apos;instant ; dès qu&apos;il laisse son e-mail (formulaire du site),
-          ouvre un lien suivi ou clique dans un e-mail HubSpot, ses visites passent sous son nom.
+          « Anonyme » : connexion depuis une box ou la 4G, entreprise impossible à déduire de l&apos;adresse IP ; dès qu&apos;il remplit
+          un formulaire HubSpot ou clique dans un e-mail HubSpot, ses visites passent sous son nom.
         </p>
         <div className="toolbar-right">
           <label className="check"><input type="checkbox" checked={onlyKnown} onChange={(e) => setOnlyKnown(e.target.checked)} /> Seulement les identifiés</label>
@@ -281,8 +281,8 @@ function Reach({ v }: { v: VisitorRow }) {
   if (v.isIsp) {
     return (
       <span className="muted">
-        Pas encore identifiable{v.keyPageviews ? " — intéressé (pages clés)" : ""}. Il se révélera s&apos;il laisse son e-mail
-        sur le site ou ouvre un lien suivi.
+        Pas encore identifiable{v.keyPageviews ? " — intéressé (pages clés)" : ""} : connexion box/4G, sans formulaire
+        ni e-mail HubSpot.
       </span>
     );
   }

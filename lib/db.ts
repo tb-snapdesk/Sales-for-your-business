@@ -42,13 +42,8 @@ export interface Store {
   reattribute(companyId: string, visitorId: string | null, hubspotutk: string | null, ip?: string | null): Promise<number>;
   /** Enrichissement automatique (HubSpot lu, annuaire public) : enregistré dans le Radar. */
   needsEnrichment(id: string): Promise<boolean>;
-  /** Crée la fiche entreprise si elle n'existe pas encore (lead venu du formulaire du site). */
-  ensureCompany(identity: IpIdentity): Promise<void>;
   /** complete = false : une source a échoué, on réessaiera à la prochaine visite. */
   enrichCompany(id: string, e: Enrichment, complete?: boolean): Promise<void>;
-  /** Lien suivi personnel d'un contact (jeton créé au besoin) et contact correspondant à un jeton. */
-  contactLinkToken(contactId: string): Promise<string | null>;
-  contactByToken(token: string): Promise<Contact | null>;
 }
 
 export type VisitorCompany = {
@@ -196,8 +191,6 @@ const SCHEMA = [
   `alter table companies add column if not exists hs_lifecycle text`,
   `alter table companies add column if not exists dirigeant text`,
   `alter table companies add column if not exists enriched_at timestamptz`,
-  `alter table contacts add column if not exists link_token text`,
-  `create unique index if not exists contacts_link_token on contacts (link_token)`,
   `create table if not exists contacts (
     id bigserial primary key,
     company_id text not null references companies(id) on delete cascade,
@@ -341,13 +334,6 @@ function pgStore(url: string): Store {
       }
       return rows.length;
     },
-    async ensureCompany(idt) {
-      await migrate();
-      await sql.query(
-        `insert into companies (id, name, domain, network, country, city, is_isp, first_seen, last_seen)
-         values ($1,$2,$3,$4,$5,null,$6,now(),now()) on conflict (id) do nothing`,
-        [idt.key, idt.name, idt.domain, idt.network, idt.country, idt.isIsp]);
-    },
     async needsEnrichment(id) {
       await migrate();
       const [r] = await sql.query(`select 1 from companies where id = $1 and not is_isp and enriched_at is null`, [id]);
@@ -361,18 +347,6 @@ function pgStore(url: string): Store {
            siren = coalesce($5, siren), headcount = coalesce($6, headcount), dirigeant = coalesce($7, dirigeant)
          where id = $1`,
         [id, e.hubspotId ?? null, e.hsOwner ?? null, e.hsLifecycle ?? null, e.siren ?? null, e.headcount ?? null, e.dirigeant ?? null, complete]);
-    },
-    async contactLinkToken(contactId) {
-      await migrate();
-      const token = crypto.randomUUID().replace(/-/g, "").slice(0, 12);
-      const [r] = await sql.query(
-        `update contacts set link_token = coalesce(link_token, $2) where id = $1 returning link_token`, [contactId, token]);
-      return r?.link_token ?? null;
-    },
-    async contactByToken(token) {
-      await migrate();
-      const [r] = await sql.query(`select * from contacts where link_token = $1`, [token]);
-      return r ? toContact(r) : null;
     },
     async listCompanies({ includeIsp }) {
       await migrate();
@@ -492,7 +466,7 @@ function pgStore(url: string): Store {
 function toContact(r: any): Contact {
   return {
     id: String(r.id), companyId: r.company_id, name: r.name, jobtitle: r.jobtitle, email: r.email, phone: r.phone,
-    linkedin: r.linkedin, notes: r.notes, hubspotId: r.hubspot_id, linkToken: r.link_token ?? null, createdAt: new Date(r.created_at).toISOString(),
+    linkedin: r.linkedin, notes: r.notes, hubspotId: r.hubspot_id, createdAt: new Date(r.created_at).toISOString(),
   };
 }
 function toActivity(r: any): Activity {
@@ -587,15 +561,6 @@ function memoryStore(): Store {
         people,
       );
     },
-    async ensureCompany(idt) {
-      if (companies.has(idt.key)) return;
-      const ts = new Date().toISOString();
-      companies.set(idt.key, {
-        id: idt.key, name: idt.name, domain: idt.domain, network: idt.network, country: idt.country, city: null,
-        isIsp: idt.isIsp, status: "nouveau", owner: "", notes: "", hubspotId: null, firstSeen: ts, lastSeen: ts,
-        siren: null, headcount: null, hsOwner: null, hsLifecycle: null, dirigeant: null, enrichedAt: null,
-      });
-    },
     async needsEnrichment(id) {
       const c = companies.get(id);
       return !!c && !c.isIsp && !c.enrichedAt;
@@ -607,15 +572,6 @@ function memoryStore(): Store {
       c.hubspotId ??= e.hubspotId ?? null;
       c.hsOwner = e.hsOwner ?? c.hsOwner; c.hsLifecycle = e.hsLifecycle ?? c.hsLifecycle;
       c.siren = e.siren ?? c.siren; c.headcount = e.headcount ?? c.headcount; c.dirigeant = e.dirigeant ?? c.dirigeant;
-    },
-    async contactLinkToken(contactId) {
-      const c = contacts.find((x) => x.id === contactId);
-      if (!c) return null;
-      c.linkToken ??= crypto.randomUUID().replace(/-/g, "").slice(0, 12);
-      return c.linkToken;
-    },
-    async contactByToken(token) {
-      return contacts.find((c) => c.linkToken === token) ?? null;
     },
     async knownCompanyFor(visitorId, hubspotutk, ip) {
       const recent = Date.now() - 7 * 86_400_000;
@@ -673,7 +629,7 @@ function memoryStore(): Store {
     async createContact(companyId, c) {
       const contact: Contact = {
         id: `m${nextId++}`, companyId, name: c.name, jobtitle: c.jobtitle ?? "", email: c.email ?? "", phone: c.phone ?? "",
-        linkedin: c.linkedin ?? "", notes: c.notes ?? "", hubspotId: c.hubspotId ?? null, linkToken: null, createdAt: new Date().toISOString(),
+        linkedin: c.linkedin ?? "", notes: c.notes ?? "", hubspotId: c.hubspotId ?? null, createdAt: new Date().toISOString(),
       };
       contacts.push(contact);
       return contact;
@@ -769,7 +725,7 @@ function seed(
   contacts.push({
     id: "d1", companyId: "meridia-software", name: "Claire Martin", jobtitle: "Office manager",
     email: "claire.martin@meridia.example", phone: "01 23 45 67 89", linkedin: "", notes: "Décide avec le DAF.",
-    hubspotId: "501", linkToken: "demo-claire", createdAt: new Date(now - 5 * day).toISOString(),
+    hubspotId: "501", createdAt: new Date(now - 5 * day).toISOString(),
   });
   activities.push(
     { id: "da1", companyId: "meridia-software", contactId: "d1", type: "appel", body: "Premier appel : 15-20 postes, Paris 2e ou 9e, arrivée en mars.",

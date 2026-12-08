@@ -112,7 +112,6 @@ export interface Contact {
   linkedin: string;
   notes: string;
   hubspotId: string | null; // si le contact a été copié depuis HubSpot (lecture seule)
-  linkToken: string | null; // jeton du lien suivi personnel (?rdr=…)
   createdAt: string;
 }
 

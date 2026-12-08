@@ -3,50 +3,12 @@ import { normalizeKey } from "./enrich";
 import { searchEntreprises, searchTerm } from "./entreprises";
 import { hubspot } from "./hubspot-server";
 import type { Enrichment, IpIdentity } from "./types";
+import type { HsContact } from "./hubspot";
 
-/**
- * Transformer un visiteur anonyme en visiteur identifié, sans rien écrire dans HubSpot :
- * - lien suivi personnel (?rdr=jeton) envoyé à un contact du Radar ;
- * - formulaire du site (e-mail laissé volontairement) ;
- * et enrichissement automatique des entreprises identifiées.
- */
+/** Enrichissement automatique des entreprises identifiées (rien n'est jamais écrit dans HubSpot). */
 
 export const WEBMAIL =
   /^(gmail|googlemail|hotmail|outlook|live|msn|yahoo|ymail|icloud|me|mac|aol|proton|protonmail|gmx|orange|wanadoo|free|sfr|neuf|laposte|bbox|numericable|club-internet)\./i;
-
-const base = { network: null, country: null, isIsp: false } as const;
-
-/** Entreprise du contact à qui appartient ce lien suivi. */
-export async function findByToken(token: string): Promise<{ identity: IpIdentity; contactId: string } | null> {
-  if (!/^[a-z0-9-]{6,40}$/i.test(token)) return null;
-  const store = getStore();
-  const contact = await store.contactByToken(token);
-  if (!contact) return null;
-  const found = await store.getCompany(contact.companyId);
-  if (!found) return null;
-  const c = found.company;
-  return {
-    contactId: contact.id,
-    identity: { ...base, key: c.id, name: c.name, domain: c.domain, network: c.network, country: c.country, source: "lien suivi" },
-  };
-}
-
-/** Fiche à laquelle rattacher un lead : entreprise du domaine pro, sinon nom d'entreprise saisi, sinon la personne. */
-export async function identityForLead(email: string, name: string, company: string): Promise<IpIdentity> {
-  const domain = email.split("@")[1]?.toLowerCase() || "";
-  const pro = domain && !WEBMAIL.test(domain) ? domain : null;
-  if (pro) {
-    const all = await getStore().listCompanies({ includeIsp: false });
-    const bare = (d: string | null) => (d || "").replace(/^www\./, "").toLowerCase();
-    const existing = all.find((c) => bare(c.domain) === pro);
-    if (existing) return { ...base, key: existing.id, name: existing.name, domain: existing.domain, source: "formulaire" };
-    // « acme-industrie.fr » → « Acme Industrie » en attendant le vrai nom
-    const label = company || pro.split(".").slice(0, -1).join(" ").replace(/[-_]+/g, " ").replace(/(^|\s)\p{L}/gu, (m) => m.toUpperCase());
-    return { ...base, key: normalizeKey(label), name: label, domain: pro, source: "formulaire" };
-  }
-  if (company) return { ...base, key: normalizeKey(company), name: company, domain: null, source: "formulaire" };
-  return { ...base, key: `lead-${normalizeKey(email)}`, name: name || email, domain: null, source: "formulaire" };
-}
 
 /**
  * Enrichissement automatique d'une entreprise (une seule fois) : suivi HubSpot (lecture seule :
@@ -63,7 +25,11 @@ export async function enrich(identity: IpIdentity) {
       const bare = (d: string | null) => (d || "").replace(/^www\./, "").toLowerCase();
       const match = list.find((c) => identity.domain && bare(c.domain) === bare(identity.domain))
         ?? list.find((c) => normalizeKey(c.name) === identity.key);
-      if (match) Object.assign(e, { hubspotId: match.id, hsOwner: match.ownerName, hsLifecycle: match.lifecycleLabel });
+      if (match) {
+        Object.assign(e, { hubspotId: match.id, hsOwner: match.ownerName, hsLifecycle: match.lifecycleLabel });
+        // Les contacts HubSpot de l'entreprise sont copiés dans le Radar : on voit tout de suite qui appeler.
+        await importHubSpotContacts(identity.key, await hs.companyContacts(match.id));
+      }
     }
   } catch (err) {
     complete = false;
@@ -82,4 +48,18 @@ export async function enrich(identity: IpIdentity) {
     console.error("[radar] enrichissement annuaire", (err as Error).message);
   }
   await getStore().enrichCompany(identity.key, e, complete);
+}
+
+/** Copie dans le Radar (pas dans HubSpot) les contacts HubSpot d'une entreprise, sans doublon. */
+export async function importHubSpotContacts(companyId: string, list: HsContact[]) {
+  const store = getStore();
+  const existing = await store.listContacts(companyId);
+  for (const k of list.slice(0, 15)) {
+    const email = (k.email || "").toLowerCase();
+    if (existing.some((c) => c.hubspotId === k.id || (email && c.email.toLowerCase() === email))) continue;
+    await store.createContact(companyId, {
+      name: k.name, jobtitle: k.jobtitle ?? "", email: k.email ?? "", phone: k.phone ?? "", hubspotId: k.id,
+      notes: "Contact HubSpot de l'entreprise, copié automatiquement à sa visite du site.",
+    });
+  }
 }

@@ -2,7 +2,7 @@ import { NextRequest } from "next/server";
 import { after } from "next/server";
 import { getStore, SHARED_IP_NETWORK } from "@/lib/db";
 import { identifyIp, isBot, normalizeKey } from "@/lib/enrich";
-import { enrich, findByToken, WEBMAIL } from "@/lib/identify";
+import { enrich, WEBMAIL } from "@/lib/identify";
 import { hubspot } from "@/lib/hubspot-server";
 import type { IpIdentity } from "@/lib/types";
 import type { HsContact } from "@/lib/hubspot";
@@ -73,21 +73,9 @@ export async function POST(req: NextRequest) {
     ts: new Date(),
   };
 
-  // Lien suivi personnel : ?rdr=… dans l'adresse de la page.
-  const token = url.searchParams.get("rdr")?.slice(0, 40) || null;
-
   // On répond tout de suite au navigateur ; l'identification se fait après la réponse.
   after(async () => {
     const store = getStore();
-    // Lien suivi personnel (?rdr=…) envoyé à un contact : on sait exactement qui visite.
-    if (token) {
-      const t = await findByToken(token);
-      if (t) {
-        await store.recordHit(t.identity, hit);
-        await store.reattribute(t.identity.key, hit.visitorId, hit.hubspotutk, hit.ip);
-        return;
-      }
-    }
     // IP impossible à identifier (registre injoignable, IP privée…) : la visite est quand même
     // enregistrée, sous "Non identifié" (masqué comme les FAI), pour que le suivi de l'installation reste juste.
     let identity = await identifyIp(ip);
