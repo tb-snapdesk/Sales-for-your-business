@@ -1,0 +1,302 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { STATUSES, type CompanyRow, type PageviewRow, type Status } from "@/lib/types";
+
+const statusLabel = (s: Status) => STATUSES.find((x) => x.id === s)?.label ?? s;
+
+function timeAgo(iso: string): string {
+  const m = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
+  if (m < 1) return "à l'instant";
+  if (m < 60) return `il y a ${m} min`;
+  const h = Math.round(m / 60);
+  if (h < 24) return `il y a ${h} h`;
+  const d = Math.round(h / 24);
+  return d === 1 ? "hier" : `il y a ${d} j`;
+}
+const fmt = (iso: string) =>
+  new Date(iso).toLocaleString("fr-FR", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
+
+function ScoreBadge({ score }: { score: number }) {
+  const level = score >= 60 ? "hot" : score >= 30 ? "warm" : "cold";
+  return <span className={`score score-${level}`}>{score}</span>;
+}
+
+export default function Dashboard({ hubspotPortalId }: { hubspotPortalId: string }) {
+  const [companies, setCompanies] = useState<CompanyRow[]>([]);
+  const [mode, setMode] = useState<string>("");
+  const [loading, setLoading] = useState(true);
+  const [includeIsp, setIncludeIsp] = useState(false);
+  const [filter, setFilter] = useState<Status | "all">("all");
+  const [query, setQuery] = useState("");
+  const [selected, setSelected] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    const res = await fetch(`/api/companies${includeIsp ? "?isp=1" : ""}`, { cache: "no-store" });
+    const data = await res.json();
+    setCompanies(data.companies);
+    setMode(data.mode);
+    setLoading(false);
+  }, [includeIsp]);
+
+  useEffect(() => {
+    load();
+    const t = setInterval(load, 30000);
+    return () => clearInterval(t);
+  }, [load]);
+
+  const visible = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return companies
+      .filter((c) => filter === "all" || c.status === filter)
+      .filter((c) => !q || `${c.name} ${c.domain ?? ""} ${c.city ?? ""}`.toLowerCase().includes(q))
+      .sort((a, b) => b.score - a.score || b.lastSeen.localeCompare(a.lastSeen));
+  }, [companies, filter, query]);
+
+  const counts = useMemo(() => {
+    const real = companies.filter((c) => !c.isIsp);
+    const week = Date.now() - 7 * 86_400_000;
+    return {
+      total: real.length,
+      week: real.filter((c) => new Date(c.lastSeen).getTime() > week).length,
+      hot: real.filter((c) => c.score >= 60 && (c.status === "nouveau" || c.status === "a_contacter")).length,
+      searching: real.filter((c) => c.status === "en_recherche").length,
+    };
+  }, [companies]);
+
+  const onUpdated = (c: CompanyRow) => setCompanies((list) => list.map((x) => (x.id === c.id ? c : x)));
+
+  return (
+    <div className="app">
+      <header className="top">
+        <div>
+          <h1>Radar prospects</h1>
+          <p className="muted">Entreprises qui visitent le site, à qualifier et contacter</p>
+        </div>
+        {mode === "demo" && (
+          <span className="pill pill-warn" title="Aucune base configurée : données fictives en mémoire">
+            Mode démo
+          </span>
+        )}
+      </header>
+
+      <section className="kpis">
+        <div className="kpi"><span className="kpi-v">{counts.week}</span><span className="kpi-l">Entreprises vues (7 j)</span></div>
+        <div className="kpi"><span className="kpi-v">{counts.hot}</span><span className="kpi-l">Chaudes, pas encore contactées</span></div>
+        <div className="kpi"><span className="kpi-v">{counts.searching}</span><span className="kpi-l">En recherche de bureau</span></div>
+        <div className="kpi"><span className="kpi-v">{counts.total}</span><span className="kpi-l">Entreprises identifiées (total)</span></div>
+      </section>
+
+      <section className="toolbar">
+        <div className="tabs" role="tablist">
+          <button className={filter === "all" ? "on" : ""} onClick={() => setFilter("all")}>
+            Toutes <span className="n">{companies.length}</span>
+          </button>
+          {STATUSES.map((s) => (
+            <button key={s.id} className={filter === s.id ? "on" : ""} onClick={() => setFilter(s.id)}>
+              {s.label} <span className="n">{companies.filter((c) => c.status === s.id).length}</span>
+            </button>
+          ))}
+        </div>
+        <div className="toolbar-right">
+          <input placeholder="Rechercher une entreprise, une ville…" value={query} onChange={(e) => setQuery(e.target.value)} />
+          <label className="check">
+            <input type="checkbox" checked={includeIsp} onChange={(e) => setIncludeIsp(e.target.checked)} />
+            Afficher FAI / non identifiés
+          </label>
+        </div>
+      </section>
+
+      <div className="layout">
+        <table className="table">
+          <thead>
+            <tr>
+              <th>Score</th>
+              <th>Entreprise</th>
+              <th>Ville</th>
+              <th className="num">Visites</th>
+              <th className="num">Pages</th>
+              <th className="num">Pages clés</th>
+              <th>Dernière visite</th>
+              <th>Statut</th>
+            </tr>
+          </thead>
+          <tbody>
+            {loading && <tr><td colSpan={8} className="empty">Chargement…</td></tr>}
+            {!loading && !visible.length && (
+              <tr><td colSpan={8} className="empty">Aucune entreprise pour l&apos;instant. Installez le tag sur le site pour commencer.</td></tr>
+            )}
+            {visible.map((c) => (
+              <tr key={c.id} className={selected === c.id ? "sel" : ""} onClick={() => setSelected(c.id)}>
+                <td><ScoreBadge score={c.score} /></td>
+                <td>
+                  <div className="name">{c.name}{c.isIsp && <span className="pill">FAI</span>}</div>
+                  <div className="muted small">{c.domain ?? c.network ?? ""}</div>
+                </td>
+                <td>{c.city ?? "–"}</td>
+                <td className="num">{c.sessions}</td>
+                <td className="num">{c.pageviews}</td>
+                <td className="num">{c.keyPageviews || "–"}</td>
+                <td title={fmt(c.lastSeen)}>{timeAgo(c.lastSeen)}</td>
+                <td><span className={`status status-${c.status}`}>{statusLabel(c.status)}</span></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+
+        {selected && (
+          <Detail
+            key={selected}
+            id={selected}
+            hubspotPortalId={hubspotPortalId}
+            onClose={() => setSelected(null)}
+            onUpdated={onUpdated}
+          />
+        )}
+      </div>
+    </div>
+  );
+}
+
+function Detail({
+  id, hubspotPortalId, onClose, onUpdated,
+}: { id: string; hubspotPortalId: string; onClose: () => void; onUpdated: (c: CompanyRow) => void }) {
+  const [company, setCompany] = useState<CompanyRow | null>(null);
+  const [pageviews, setPageviews] = useState<PageviewRow[]>([]);
+  const [draft, setDraft] = useState({ owner: "", notes: "", domain: "" });
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
+
+  useEffect(() => {
+    fetch(`/api/companies/${encodeURIComponent(id)}`)
+      .then((r) => r.json())
+      .then((d) => {
+        setCompany(d.company);
+        setPageviews(d.pageviews);
+        setDraft({ owner: d.company.owner, notes: d.company.notes, domain: d.company.domain ?? "" });
+      });
+  }, [id]);
+
+  const save = async (patch: Record<string, unknown>) => {
+    setSaving(true);
+    const res = await fetch(`/api/companies/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(patch),
+    });
+    const d = await res.json();
+    setSaving(false);
+    if (d.company) {
+      setCompany(d.company);
+      onUpdated(d.company);
+      setSaved(true);
+      setTimeout(() => setSaved(false), 1500);
+    }
+  };
+
+  if (!company) return <aside className="detail"><p className="muted">Chargement…</p></aside>;
+
+  const lookup = company.domain || company.name;
+  const sessions = groupBySession(pageviews);
+
+  return (
+    <aside className="detail">
+      <div className="detail-head">
+        <div>
+          <h2>{company.name}</h2>
+          <p className="muted small">
+            {[company.city, company.country].filter(Boolean).join(", ")}
+            {company.network && ` · réseau ${company.network}`}
+          </p>
+        </div>
+        <button className="close" onClick={onClose} aria-label="Fermer">×</button>
+      </div>
+
+      <div className="stats">
+        <div><ScoreBadge score={company.score} /><span>score</span></div>
+        <div><b>{company.sessions}</b><span>visites</span></div>
+        <div><b>{company.pageviews}</b><span>pages</span></div>
+        <div><b>{fmt(company.firstSeen).split(" ").slice(0, 2).join(" ")}</b><span>1re visite</span></div>
+      </div>
+
+      <label className="field">
+        <span>Statut</span>
+        <select value={company.status} onChange={(e) => save({ status: e.target.value })}>
+          {STATUSES.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
+        </select>
+      </label>
+      <div className="row2">
+        <label className="field">
+          <span>Commercial</span>
+          <input value={draft.owner} onChange={(e) => setDraft({ ...draft, owner: e.target.value })} placeholder="Qui s'en occupe ?" />
+        </label>
+        <label className="field">
+          <span>Site web</span>
+          <input value={draft.domain} onChange={(e) => setDraft({ ...draft, domain: e.target.value })} placeholder="exemple.fr" />
+        </label>
+      </div>
+      <label className="field">
+        <span>Notes</span>
+        <textarea rows={3} value={draft.notes} onChange={(e) => setDraft({ ...draft, notes: e.target.value })}
+          placeholder="Nombre de postes, échéance, interlocuteur…" />
+      </label>
+      <div className="actions">
+        <button className="primary" disabled={saving} onClick={() => save(draft)}>
+          {saving ? "Enregistrement…" : saved ? "Enregistré ✓" : "Enregistrer"}
+        </button>
+      </div>
+
+      <h3>Trouver le bon contact</h3>
+      <div className="links">
+        {hubspotPortalId && (
+          <a target="_blank" rel="noreferrer"
+            href={`https://app.hubspot.com/contacts/${hubspotPortalId}/objects/0-2/views/all/list?query=${encodeURIComponent(lookup)}`}>
+            HubSpot
+          </a>
+        )}
+        <a target="_blank" rel="noreferrer" href={`https://www.pappers.fr/recherche?q=${encodeURIComponent(company.name)}`}>Pappers</a>
+        <a target="_blank" rel="noreferrer"
+          href={`https://www.linkedin.com/search/results/people/?keywords=${encodeURIComponent(company.name + " office manager OR DAF OR RH")}`}>
+          LinkedIn (décideurs)
+        </a>
+        {company.domain && <a target="_blank" rel="noreferrer" href={`https://${company.domain}`}>Site web</a>}
+      </div>
+
+      <h3>Parcours sur le site</h3>
+      <div className="timeline">
+        {sessions.map((s, i) => (
+          <div key={i} className="session">
+            <div className="session-head">{fmt(s[s.length - 1].ts)} · {s.length} page{s.length > 1 ? "s" : ""}
+              {s[s.length - 1].referrer && <span className="muted"> · depuis {hostOf(s[s.length - 1].referrer)}</span>}
+              {s[0].utmCampaign && <span className="pill">{s[0].utmCampaign}</span>}
+            </div>
+            <ol>
+              {[...s].reverse().map((p) => (
+                <li key={p.id}>
+                  <span className="path">{p.path}</span>
+                  <span className="muted small"> {p.title}</span>
+                </li>
+              ))}
+            </ol>
+          </div>
+        ))}
+      </div>
+    </aside>
+  );
+}
+
+function hostOf(u: string) {
+  try { return new URL(u).hostname.replace(/^www\./, ""); } catch { return u; }
+}
+
+/** Regroupe les pages vues par visite (même session, ou à moins de 30 min d'écart). */
+function groupBySession(pvs: PageviewRow[]): PageviewRow[][] {
+  const groups: PageviewRow[][] = [];
+  for (const p of pvs) {
+    const g = groups[groups.length - 1];
+    const prev = g?.[g.length - 1];
+    if (prev && Math.abs(new Date(prev.ts).getTime() - new Date(p.ts).getTime()) < 30 * 60000) g.push(p);
+    else groups.push([p]);
+  }
+  return groups;
+}
