@@ -160,12 +160,10 @@ Tout est enregistré **dans la base du Radar**, jamais dans HubSpot.
 
 ## Récapitulatif e-mail quotidien
 
-Chaque matin à 9 h (heure de Paris), un e-mail récapitule les visites des dernières 24 heures : entreprises et
-personnes identifiées, visiteurs anonymes à surveiller (pages clés, retours), relances du jour, avec des liens vers les fiches.
-La page **/recap** du Radar montre l'aperçu et permet d'envoyer un essai.
-
-Mise en place (Vercel → Settings → Environment Variables) : `RESEND_API_KEY` (compte gratuit sur resend.com, domaine
-snapdesk.co vérifié), `CRON_SECRET` (chaîne au hasard), et si besoin `DIGEST_TO` / `DIGEST_FROM`.
+Chaque matin, une **tâche planifiée Claude** lance `npm run recap` (qui lit la base du Radar et prépare l'e-mail des
+dernières 24 heures : entreprises et personnes identifiées, anonymes à surveiller, relances du jour), puis l'envoie
+depuis Gmail à tbrule@snapdesk.co et tmotti@snapdesk.co. Aucun service d'e-mail ni tâche Vercel.
+La page **/recap** du Radar montre l'aperçu du prochain envoi.
 
 ## Feuille de route
 
