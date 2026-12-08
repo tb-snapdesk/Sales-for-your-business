@@ -66,6 +66,16 @@ export function normalizeKey(name: string): string {
     .slice(0, 80) || "inconnu";
 }
 
+// Domaines de contact des opérateurs : nom lisible à la place des codes du registre (FT-BRX, PROXAD-MNT…).
+const ISP_DOMAINS: [RegExp, string][] = [
+  [/(^|\.)(orange|francetelecom|orange-business)\.(com|fr|net)$/, "Orange"],
+  [/(^|\.)(proxad\.net|free\.fr|freemobile\.fr|iliad\.fr)$/, "Free"],
+  [/(^|\.)(sfr\.(fr|com|net)|gaoland\.net|numericable\.fr|ldcom\.fr|altice\.fr)$/, "SFR"],
+  [/(^|\.)(bouyguestelecom\.fr|bytel\.fr|bouygtel\.fr)$/, "Bouygues Telecom"],
+  [/(^|\.)unyc\.(io|fr|com)$/, "Unyc"],
+  [/(^|\.)(completel\.fr|colt\.net)$/, "Colt / Completel"],
+];
+
 const GENERIC_MAIL_DOMAINS = /(ripe\.net|arin\.net|apnic\.net|lacnic\.net|afrinic\.net|gmail\.com|hotmail|outlook|yahoo|orange\.fr|wanadoo|sfr\.fr|free\.fr)$/i;
 
 type Vcard = [string, unknown, string, unknown][];
@@ -119,13 +129,20 @@ export async function identifyIp(ip: string): Promise<IpIdentity | null> {
         .map((m) => m.split("@")[1].toLowerCase())
         .filter((d) => !GENERIC_MAIL_DOMAINS.test(d));
 
+      const allDomains = all
+        .map((e) => vcardValue(e, "email"))
+        .filter((m): m is string => !!m && m.includes("@"))
+        .map((m) => m.split("@")[1].toLowerCase());
+      const ispDomain = allDomains.find((d) => ISP_DOMAINS.some(([re]) => re.test(d)));
+      const ispName = ispDomain ? ISP_DOMAINS.find(([re]) => re.test(ispDomain))![1] : null;
+      const shownName = ispName ? `${ispName} (opérateur)` : orgName;
       value = {
-        key: normalizeKey(orgName),
-        name: orgName,
+        key: normalizeKey(shownName),
+        name: shownName,
         domain: emails[0] ?? null,
         network: data.name ?? null,
         country: data.country ?? null,
-        isIsp: looksLikeIsp(orgName, data.name, remarks),
+        isIsp: !!ispName || looksLikeIsp(orgName, data.name, remarks),
         source: "rdap",
       };
     }
