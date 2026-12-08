@@ -1,0 +1,139 @@
+import type { IpIdentity } from "./types";
+
+/**
+ * Identification "IP -> organisation" à partir des registres publics (RDAP / WHOIS).
+ *
+ * Gratuit et sans clé : on interroge rdap.org, qui redirige vers le bon registre
+ * (RIPE pour l'Europe, ARIN, etc.). Ça fonctionne quand l'entreprise possède sa
+ * propre plage d'IP (grands comptes, ETI, administrations, écoles…). Pour une
+ * PME qui passe par une box Orange/SFR/Free, le registre ne renvoie que le FAI :
+ * on la marque alors isIsp = true et elle n'apparaît pas comme prospect.
+ *
+ * Pour aller plus loin (étape 3), on pourra brancher un fournisseur payant
+ * spécialisé (IPinfo, Snitcher, Clearbit Reveal/Breeze Intelligence…) derrière
+ * la même fonction.
+ */
+
+const ISP_PATTERNS = [
+  // FAI et opérateurs mobiles français
+  /orange/i, /france ?telecom/i, /wanadoo/i, /\bsfr\b/i, /numericable/i, /\bfree\b/i,
+  /proxad/i, /iliad/i, /bouygues/i, /\bbytel\b/i, /\bred by sfr/i, /sosh/i, /completel/i,
+  /nordnet/i, /coriolis/i, /lebara/i, /\bnrj ?mobile/i,
+  // FAI européens courants
+  /deutsche telekom/i, /vodafone/i, /telefonica/i, /proximus/i, /swisscom/i, /\bkpn\b/i,
+  /\bbt\b/i, /virgin media/i, /\bsky\b/i, /comcast/i, /verizon/i, /at&t/i, /t-mobile/i,
+  /liberty global/i, /telenet/i, /voo\b/i,
+  // Hébergeurs, clouds, CDN, VPN, relais
+  /amazon/i, /\baws\b/i, /google/i, /microsoft/i, /azure/i, /\bovh/i, /scaleway/i,
+  /online s\.?a\.?s/i, /hetzner/i, /digitalocean/i, /linode/i, /akamai/i, /cloudflare/i,
+  /fastly/i, /apple/i, /icloud/i, /zscaler/i, /m247/i, /datacamp/i, /leaseweb/i,
+  /choopa/i, /vultr/i, /oracle/i, /ionos/i, /1&1/i, /contabo/i, /nordvpn/i, /proton/i,
+  /private relay/i, /hosting/i, /datacenter/i, /data center/i, /colocation/i,
+  /broadband/i, /telecom/i, /mobile/i, /cable/i, /residential/i, /\bdsl\b/i,
+];
+
+export function looksLikeIsp(...texts: (string | null | undefined)[]): boolean {
+  const hay = texts.filter(Boolean).join(" ");
+  if (!hay) return true;
+  return ISP_PATTERNS.some((re) => re.test(hay));
+}
+
+export function isPrivateIp(ip: string): boolean {
+  return (
+    /^(10\.|127\.|192\.168\.|169\.254\.|0\.)/.test(ip) ||
+    /^172\.(1[6-9]|2\d|3[01])\./.test(ip) ||
+    ip === "::1" ||
+    /^f[cd]/i.test(ip) ||
+    /^fe80/i.test(ip)
+  );
+}
+
+export function normalizeKey(name: string): string {
+  return name
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase()
+    .replace(/\b(sas|sasu|sa|sarl|eurl|gmbh|ltd|limited|inc|llc|bv|nv|srl|spa)\b/g, "")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 80) || "inconnu";
+}
+
+const GENERIC_MAIL_DOMAINS = /(ripe\.net|arin\.net|apnic\.net|lacnic\.net|afrinic\.net|gmail\.com|hotmail|outlook|yahoo|orange\.fr|wanadoo|sfr\.fr|free\.fr)$/i;
+
+type Vcard = [string, unknown, string, unknown][];
+interface RdapEntity {
+  roles?: string[];
+  vcardArray?: [string, Vcard];
+  entities?: RdapEntity[];
+}
+interface RdapResponse {
+  name?: string;
+  country?: string;
+  remarks?: { description?: string[] }[];
+  entities?: RdapEntity[];
+}
+
+function vcardValue(e: RdapEntity, field: string): string | null {
+  const card = e.vcardArray?.[1];
+  const item = card?.find((x) => x[0] === field);
+  return item ? String(item[3]) : null;
+}
+
+function flatten(entities: RdapEntity[] = []): RdapEntity[] {
+  return entities.flatMap((e) => [e, ...flatten(e.entities)]);
+}
+
+// Petit cache en mémoire (une instance serverless garde ses variables quelques minutes).
+const cache = new Map<string, { at: number; value: IpIdentity | null }>();
+const CACHE_MS = 6 * 60 * 60 * 1000;
+
+export async function identifyIp(ip: string): Promise<IpIdentity | null> {
+  if (!ip || isPrivateIp(ip)) return null;
+  const hit = cache.get(ip);
+  if (hit && Date.now() - hit.at < CACHE_MS) return hit.value;
+
+  let value: IpIdentity | null = null;
+  try {
+    const res = await fetch(`https://rdap.org/ip/${encodeURIComponent(ip)}`, {
+      headers: { accept: "application/rdap+json" },
+      redirect: "follow",
+      signal: AbortSignal.timeout(4000),
+    });
+    if (res.ok) {
+      const data = (await res.json()) as RdapResponse;
+      const all = flatten(data.entities);
+      const registrant =
+        all.find((e) => e.roles?.includes("registrant") && vcardValue(e, "kind") === "org") ??
+        all.find((e) => e.roles?.includes("registrant")) ??
+        all.find((e) => vcardValue(e, "kind") === "org");
+      const orgName = (registrant && vcardValue(registrant, "fn")) || data.name || "Inconnu";
+      const remarks = (data.remarks ?? []).flatMap((r) => r.description ?? []).join(" ");
+
+      const emails = all
+        .map((e) => vcardValue(e, "email"))
+        .filter((m): m is string => !!m && m.includes("@"))
+        .map((m) => m.split("@")[1].toLowerCase())
+        .filter((d) => !GENERIC_MAIL_DOMAINS.test(d));
+
+      value = {
+        key: normalizeKey(orgName),
+        name: orgName,
+        domain: emails[0] ?? null,
+        network: data.name ?? null,
+        country: data.country ?? null,
+        isIsp: looksLikeIsp(orgName, data.name, remarks),
+        source: "rdap",
+      };
+    }
+  } catch {
+    value = null;
+  }
+  cache.set(ip, { at: Date.now(), value });
+  return value;
+}
+
+const BOT_UA = /bot|crawl|spider|slurp|headless|lighthouse|pingdom|uptime|monitor|preview|facebookexternalhit|curl|wget|python|axios|node-fetch/i;
+export function isBot(userAgent: string | null): boolean {
+  return !userAgent || BOT_UA.test(userAgent);
+}

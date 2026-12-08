@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <title>Page de test du tag</title>
+  <!-- data-debug-ip : simule un visiteur venant de cette IP publique (fonctionne seulement en local) -->
+  <script async src="/tag.js" data-consent="manual" data-debug-ip="193.51.24.1"></script>
+</head>
+<body style="font-family: system-ui; max-width: 640px; margin: 40px auto">
+  <h1>Page de test du tag</h1>
+  <p>Ouvrir cette page envoie une visite. Sans clic, elle part au bout de 2 s en mode sans cookie.</p>
+  <button onclick="radar('consent', true)">Accepter les cookies</button>
+  <button onclick="history.pushState({}, '', '/demo.html?page=tarifs')">Simuler une navigation vers « tarifs »</button>
+  <p><a href="/">Voir le tableau de bord</a></p>
+</body>
+</html>
