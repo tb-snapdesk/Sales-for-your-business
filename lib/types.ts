@@ -131,3 +131,28 @@ export interface ActivityInput {
   dueAt: string | null;
   author: string;
 }
+
+/** Un visiteur (navigateur avec cookie, sinon adresse IP), connu ou anonyme. */
+export interface VisitorRow {
+  key: string;
+  companyId: string;
+  companyName: string;
+  isIsp: boolean;
+  people: string[]; // contacts du Radar rattachés à l'entreprise (visiteurs reconnus)
+  city: string | null;
+  firstSeen: string;
+  lastSeen: string;
+  pageviews: number;
+  sessions: number;
+  keyPageviews: number;
+  source: string | null; // campagne, source ou site d'où il vient
+  lastPath: string;
+  ip: string | null;
+  cookie: boolean;
+}
+
+/** Ligne brute utilisée pour construire la liste des visiteurs. */
+export interface VisitRaw {
+  companyId: string; visitorId: string | null; sessionId: string | null; ip: string | null;
+  path: string; url: string; referrer: string; utmSource: string | null; utmCampaign: string | null; ts: string;
+}

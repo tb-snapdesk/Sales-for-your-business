@@ -2,6 +2,7 @@ import { neon } from "@neondatabase/serverless";
 import { computeScore, keyPagesRegex } from "./score";
 import type {
   Activity, ActivityInput, ActivityType, CompanyPatch, CompanyRow, Contact, ContactInput, Hit, IpIdentity, PageviewRow, Status,
+  VisitRaw, VisitorRow,
 } from "./types";
 import { ACTIVITY_TYPES, STATUSES } from "./types";
 
@@ -28,6 +29,48 @@ export interface Store {
   createActivity(companyId: string, input: ActivityInput): Promise<Activity>;
   updateActivity(id: string, input: { done?: boolean }): Promise<Activity | null>;
   deleteActivity(id: string): Promise<boolean>;
+
+  // Visiteurs
+  listVisitors(): Promise<VisitorRow[]>;
+  /** Entreprise (hors FAI) à laquelle ce navigateur a déjà été rattaché, s'il y en a une. */
+  knownCompanyFor(visitorId: string | null, hubspotutk: string | null): Promise<IpIdentity | null>;
+  /** Rattache à cette entreprise les visites passées du même navigateur restées sous un FAI. */
+  reattribute(companyId: string, visitorId: string | null, hubspotutk: string | null): Promise<number>;
+}
+
+/** Regroupe les pages vues par visiteur : cookie visiteur, sinon IP, sinon entreprise + jour. */
+export function buildVisitors(
+  rows: VisitRaw[],
+  companies: Map<string, { name: string; isIsp: boolean; city: string | null }>,
+  people: Map<string, string[]>,
+): VisitorRow[] {
+  const re = keyPagesRegex();
+  const groups = new Map<string, VisitRaw[]>();
+  for (const r of rows) {
+    const key = r.visitorId ? `v:${r.visitorId}` : r.ip ? `ip:${r.ip}` : `j:${r.companyId}:${r.ts.slice(0, 10)}`;
+    (groups.get(key) ?? groups.set(key, []).get(key)!).push(r);
+  }
+  const hostOf = (u: string) => { try { return new URL(u).hostname.replace(/^www\./, ""); } catch { return ""; } };
+  const out: VisitorRow[] = [];
+  for (const [key, list] of groups) {
+    list.sort((a, b) => a.ts.localeCompare(b.ts));
+    const last = list[list.length - 1];
+    const c = companies.get(last.companyId);
+    const firstExternal = list.find((p) => p.utmCampaign || p.utmSource || (p.referrer && hostOf(p.referrer) !== hostOf(p.url)));
+    const source = firstExternal
+      ? firstExternal.utmCampaign || firstExternal.utmSource || hostOf(firstExternal.referrer)
+      : null;
+    out.push({
+      key, companyId: last.companyId, companyName: c?.name ?? last.companyId, isIsp: c?.isIsp ?? true,
+      people: c && !c.isIsp ? people.get(last.companyId) ?? [] : [],
+      city: c?.city ?? null, firstSeen: list[0].ts, lastSeen: last.ts, pageviews: list.length,
+      sessions: new Set(list.map((p) => sessionKey(p.sessionId, p.ts))).size,
+      keyPageviews: list.filter((p) => re.test(p.path)).length,
+      source: source ? source.replace(/^[0-9a-f]{20,}\.safeframe\.googlesyndication\.com$/, "Google Display") : null,
+      lastPath: last.path, ip: [...list].reverse().find((p) => p.ip)?.ip ?? null, cookie: !!last.visitorId,
+    });
+  }
+  return out.sort((a, b) => b.lastSeen.localeCompare(a.lastSeen)).slice(0, 500);
 }
 
 const VALID_STATUS = new Set<string>(STATUSES.map((s) => s.id));
@@ -206,6 +249,44 @@ function pgStore(url: string): Store {
       if (Math.random() < 0.05) {
         await sql.query(`update pageviews set ip = null where ip is not null and ts < now() - make_interval(days => $1)`, [ipRetentionDays()]);
       }
+    },
+    async listVisitors() {
+      await migrate();
+      const [rows, comps, ppl] = await Promise.all([
+        sql.query(`select company_id, visitor_id, session_id, ip, path, url, referrer, utm_source, utm_campaign, ts
+                   from pageviews where ts > now() - interval '90 days' order by ts desc limit 20000`),
+        sql.query(`select id, name, is_isp, city from companies`),
+        sql.query(`select company_id, name from contacts order by created_at`),
+      ]);
+      const raw: VisitRaw[] = rows.map((r) => ({
+        companyId: r.company_id, visitorId: r.visitor_id, sessionId: r.session_id, ip: r.ip, path: r.path, url: r.url,
+        referrer: r.referrer, utmSource: r.utm_source, utmCampaign: r.utm_campaign, ts: new Date(r.ts).toISOString(),
+      }));
+      const people = new Map<string, string[]>();
+      for (const k of ppl) (people.get(k.company_id) ?? people.set(k.company_id, []).get(k.company_id)!).push(k.name);
+      return buildVisitors(raw, new Map(comps.map((c) => [c.id, { name: c.name, isIsp: c.is_isp, city: c.city }])), people);
+    },
+    async knownCompanyFor(visitorId, hubspotutk) {
+      if (!visitorId && !hubspotutk) return null;
+      await migrate();
+      const [r] = await sql.query(
+        `select c.* from pageviews p join companies c on c.id = p.company_id
+         where not c.is_isp and ((p.visitor_id is not null and p.visitor_id = $1) or (p.hubspotutk is not null and p.hubspotutk = $2))
+         order by p.ts desc limit 1`, [visitorId, hubspotutk]);
+      return r ? { key: r.id, name: r.name, domain: r.domain, network: r.network, country: r.country, isIsp: false, source: "historique" } : null;
+    },
+    async reattribute(companyId, visitorId, hubspotutk) {
+      if (!visitorId && !hubspotutk) return 0;
+      await migrate();
+      const rows = await sql.query(
+        `update pageviews p set company_id = $1 from companies c
+         where c.id = p.company_id and c.is_isp and p.company_id <> $1
+           and ((p.visitor_id is not null and p.visitor_id = $2) or (p.hubspotutk is not null and p.hubspotutk = $3))
+         returning p.id`, [companyId, visitorId, hubspotutk]);
+      if (rows.length) {
+        await sql.query(`update companies set first_seen = least(first_seen, (select min(ts) from pageviews where company_id = $1)) where id = $1`, [companyId]);
+      }
+      return rows.length;
     },
     async listCompanies({ includeIsp }) {
       await migrate();
@@ -395,6 +476,29 @@ function memoryStore(): Store {
         title: hit.title, referrer: hit.referrer, visitorId: hit.visitorId, utmSource: hit.utmSource,
         utmCampaign: hit.utmCampaign, hubspotutk: hit.hubspotutk, ip: hit.ip, ts,
       });
+    },
+    async listVisitors() {
+      const people = new Map<string, string[]>();
+      for (const k of contacts) (people.get(k.companyId) ?? people.set(k.companyId, []).get(k.companyId)!).push(k.name);
+      return buildVisitors(
+        pvs.map((p) => ({ ...p, utmSource: p.utmSource, utmCampaign: p.utmCampaign, ip: p.ip ?? null })),
+        new Map([...companies.values()].map((c) => [c.id, { name: c.name, isIsp: c.isIsp, city: c.city }])),
+        people,
+      );
+    },
+    async knownCompanyFor(visitorId, hubspotutk) {
+      const match = (p: MemPv) => (!!visitorId && p.visitorId === visitorId) || (!!hubspotutk && p.hubspotutk === hubspotutk);
+      const p = [...pvs].reverse().find((x) => match(x) && !companies.get(x.companyId)?.isIsp);
+      const c = p && companies.get(p.companyId);
+      return c ? { key: c.id, name: c.name, domain: c.domain, network: c.network, country: c.country, isIsp: false, source: "historique" } : null;
+    },
+    async reattribute(companyId, visitorId, hubspotutk) {
+      let n = 0;
+      for (const p of pvs) {
+        const same = (!!visitorId && p.visitorId === visitorId) || (!!hubspotutk && p.hubspotutk === hubspotutk);
+        if (same && p.companyId !== companyId && companies.get(p.companyId)?.isIsp) { p.companyId = companyId; n++; }
+      }
+      return n;
     },
     async listCompanies({ includeIsp }) {
       return [...companies.values()]
