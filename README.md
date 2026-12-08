@@ -158,6 +158,15 @@ Tout est enregistré **dans la base du Radar**, jamais dans HubSpot.
   siège et dirigeants déclarés, avec un bouton pour ajouter un dirigeant aux contacts du Radar.
 - Rien n'est supprimé automatiquement, sauf l'adresse IP au bout de 30 jours (`IP_RETENTION_DAYS`).
 
+## Récapitulatif e-mail quotidien
+
+Chaque matin à 9 h (heure de Paris), un e-mail récapitule les visites des dernières 24 heures : entreprises et
+personnes identifiées, visiteurs anonymes à surveiller (pages clés, retours), relances du jour, avec des liens vers les fiches.
+La page **/recap** du Radar montre l'aperçu et permet d'envoyer un essai.
+
+Mise en place (Vercel → Settings → Environment Variables) : `RESEND_API_KEY` (compte gratuit sur resend.com, domaine
+snapdesk.co vérifié), `CRON_SECRET` (chaîne au hasard), et si besoin `DIGEST_TO` / `DIGEST_FROM`.
+
 ## Feuille de route
 
 | Étape | Contenu | Outils |
