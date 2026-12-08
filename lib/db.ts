@@ -31,7 +31,11 @@ export interface Store {
   deleteActivity(id: string): Promise<boolean>;
 
   // Visiteurs
-  listVisitors(): Promise<VisitorRow[]>;
+  listVisitors(since?: Date): Promise<VisitorRow[]>;
+  /** Réserve l'envoi du récapitulatif du jour (false s'il est déjà parti). */
+  claimDigest(day: string): Promise<boolean>;
+  /** Annule la réservation si l'envoi a échoué, pour réessayer. */
+  releaseDigest(day: string): Promise<void>;
   /** Entreprise (hors FAI) à laquelle ce navigateur a déjà été rattaché, s'il y en a une. */
   knownCompanyFor(visitorId: string | null, hubspotutk: string | null): Promise<IpIdentity | null>;
   /** Rattache à cette entreprise les visites passées du même navigateur restées sous un FAI. */
@@ -165,6 +169,8 @@ const SCHEMA = [
   `create index if not exists pageviews_company_ts on pageviews (company_id, ts desc)`,
   // Adresse IP du visiteur, effacée automatiquement après IP_RETENTION_DAYS jours (RGPD).
   `alter table pageviews add column if not exists ip text`,
+  // Récapitulatifs envoyés (un par jour, pour ne jamais l'envoyer deux fois).
+  `create table if not exists digests (day date primary key, sent_at timestamptz not null default now())`,
   `create table if not exists contacts (
     id bigserial primary key,
     company_id text not null references companies(id) on delete cascade,
@@ -250,11 +256,12 @@ function pgStore(url: string): Store {
         await sql.query(`update pageviews set ip = null where ip is not null and ts < now() - make_interval(days => $1)`, [ipRetentionDays()]);
       }
     },
-    async listVisitors() {
+    async listVisitors(since) {
       await migrate();
       const [rows, comps, ppl] = await Promise.all([
         sql.query(`select company_id, visitor_id, session_id, ip, path, url, referrer, utm_source, utm_campaign, ts
-                   from pageviews where ts > now() - interval '90 days' order by ts desc limit 20000`),
+                   from pageviews where ts > coalesce($1::timestamptz, now() - interval '90 days') order by ts desc limit 20000`,
+                  [since ? since.toISOString() : null]),
         sql.query(`select id, name, is_isp, city from companies`),
         sql.query(`select company_id, name from contacts order by created_at`),
       ]);
@@ -265,6 +272,14 @@ function pgStore(url: string): Store {
       const people = new Map<string, string[]>();
       for (const k of ppl) (people.get(k.company_id) ?? people.set(k.company_id, []).get(k.company_id)!).push(k.name);
       return buildVisitors(raw, new Map(comps.map((c) => [c.id, { name: c.name, isIsp: c.is_isp, city: c.city }])), people);
+    },
+    async claimDigest(day) {
+      await migrate();
+      const rows = await sql.query(`insert into digests (day) values ($1) on conflict do nothing returning day`, [day]);
+      return rows.length > 0;
+    },
+    async releaseDigest(day) {
+      await sql.query(`delete from digests where day = $1`, [day]);
     },
     async knownCompanyFor(visitorId, hubspotutk) {
       if (!visitorId && !hubspotutk) return null;
@@ -431,6 +446,7 @@ function memoryStore(): Store {
   const pvs: MemPv[] = [];
   const contacts: Contact[] = [];
   const activities: Omit<Activity, "contactName">[] = [];
+  const digests = new Set<string>();
   let nextId = 1;
   seed(companies, pvs, contacts, activities);
   const withName = (a: Omit<Activity, "contactName">): Activity => ({
@@ -477,11 +493,19 @@ function memoryStore(): Store {
         utmCampaign: hit.utmCampaign, hubspotutk: hit.hubspotutk, ip: hit.ip, ts,
       });
     },
-    async listVisitors() {
+    async claimDigest(day) {
+      if (digests.has(day)) return false;
+      digests.add(day);
+      return true;
+    },
+    async releaseDigest(day) {
+      digests.delete(day);
+    },
+    async listVisitors(since) {
       const people = new Map<string, string[]>();
       for (const k of contacts) (people.get(k.companyId) ?? people.set(k.companyId, []).get(k.companyId)!).push(k.name);
       return buildVisitors(
-        pvs.map((p) => ({ ...p, utmSource: p.utmSource, utmCampaign: p.utmCampaign, ip: p.ip ?? null })),
+        pvs.filter((p) => !since || p.ts >= since.toISOString()).map((p) => ({ ...p, utmSource: p.utmSource, utmCampaign: p.utmCampaign, ip: p.ip ?? null })),
         new Map([...companies.values()].map((c) => [c.id, { name: c.name, isIsp: c.isIsp, city: c.city }])),
         people,
       );
