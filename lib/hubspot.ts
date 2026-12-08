@@ -190,12 +190,14 @@ function liveApi(token: string): HubSpotApi {
     // API historique de HubSpot (contacts v1) : retrouve un contact à partir du cookie hubspotutk.
     async contactByUtk(utk) {
       try {
-        const r = await hs<{ vid?: number; properties?: Record<string, { value?: string }> }>(
+        const r = await hs<{ vid?: number; "canonical-vid"?: number; "is-contact"?: boolean; properties?: Record<string, { value?: string }> }>(
           `/contacts/v1/contact/utk/${encodeURIComponent(utk)}/profile?property=firstname&property=lastname&property=email&property=jobtitle&property=phone`,
         );
-        if (!r.vid) return null;
+        // HubSpot renvoie aussi un profil pour les visiteurs anonymes : seuls les vrais contacts comptent.
+        if (!r.vid || r["is-contact"] !== true) return null;
         const p = r.properties || {};
-        const id = String(r.vid);
+        if (!p.email?.value && !p.firstname?.value && !p.lastname?.value) return null;
+        const id = String(r["canonical-vid"] ?? r.vid);
         return {
           id,
           name: [p.firstname?.value, p.lastname?.value].filter(Boolean).join(" ") || p.email?.value || "(sans nom)",

@@ -87,12 +87,20 @@ export async function POST(req: NextRequest) {
         known = found.contact;
       }
     }
+    // Navigateur déjà rattaché à une entreprise lors d'une visite précédente : on la garde.
+    if ((!identity || identity.isIsp) && (hit.visitorId || hit.hubspotutk)) {
+      identity = (await getStore().knownCompanyFor(hit.visitorId, hit.hubspotutk)) ?? identity;
+    }
     identity ??= {
       key: "non-identifie", name: "Non identifié", domain: null, network: null,
       country: null, isIsp: true, source: "aucune",
     };
     const store = getStore();
     await store.recordHit(identity, hit);
+    // Visiteur reconnu : ses visites passées restées anonymes (sous un FAI) lui sont rattachées.
+    if (!identity.isIsp && (hit.visitorId || hit.hubspotutk)) {
+      await store.reattribute(identity.key, hit.visitorId, hit.hubspotutk);
+    }
     // Le visiteur reconnu est ajouté aux contacts de la fiche dans le Radar (pas dans HubSpot).
     if (known) {
       const existing = await store.listContacts(identity.key);

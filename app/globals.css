@@ -185,3 +185,14 @@ input, select, textarea { font: inherit; padding: 7px 9px; border: 1px solid var
 .t-linkedin { background: #e0f2fe; color: #0369a1; }
 .warn-card { border-color: #fde68a; background: #fffbeb; }
 .ip { margin-left: 6px; font-family: ui-monospace, monospace; font-size: 11px; color: #64748b; background: #f1f5f9; border-radius: 4px; padding: 1px 5px; }
+.pub-search { display: flex; gap: 6px; margin: 6px 0; }
+.pub-search input { flex: 1; }
+.pub-list { list-style: none; padding: 0; margin: 0; }
+.pub-list > li { border: 1px solid #e5e7eb; border-radius: 8px; margin-bottom: 6px; }
+.pub-head { width: 100%; text-align: left; background: none; border: 0; padding: 8px 10px; cursor: pointer; }
+.pub-body { padding: 0 10px 10px; display: grid; gap: 6px; }
+.views { display: flex; gap: 6px; margin-bottom: 12px; }
+.views button { padding: 6px 14px; border-radius: 999px; border: 1px solid #e5e7eb; background: #fff; cursor: pointer; font-weight: 500; }
+.views button.on { background: #111827; color: #fff; border-color: #111827; }
+.visitor-name { font-weight: 600; }
+.anon { color: #64748b; font-style: italic; }

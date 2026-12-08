@@ -1,9 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { STATUSES, type CompanyRow, type PageviewRow, type Status } from "@/lib/types";
+import { STATUSES, type CompanyRow, type PageviewRow, type Status, type VisitorRow } from "@/lib/types";
 import HubSpotPanel from "./hubspot-panel";
 import CompanyCrm from "./company-crm";
+import EntreprisePanel from "./entreprise-panel";
 
 const statusLabel = (s: Status) => STATUSES.find((x) => x.id === s)?.label ?? s;
 
@@ -32,6 +33,7 @@ export default function Dashboard({ hubspotPortalId }: { hubspotPortalId: string
   const [filter, setFilter] = useState<Status | "all" | "relances">("all");
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
+  const [view, setView] = useState<"entreprises" | "visiteurs">("entreprises");
 
   // Lien direct vers une fiche (utilisé par le champ "Radar - Fiche" dans HubSpot)
   useEffect(() => {
@@ -105,6 +107,20 @@ export default function Dashboard({ hubspotPortalId }: { hubspotPortalId: string
         </button>
       </section>
 
+      <div className="views">
+        <button className={view === "entreprises" ? "on" : ""} onClick={() => setView("entreprises")}>Entreprises</button>
+        <button className={view === "visiteurs" ? "on" : ""} onClick={() => setView("visiteurs")}>Visiteurs (personne par personne)</button>
+      </div>
+
+      {view === "visiteurs" ? (
+        <div className="layout">
+          <Visitors selected={selected} onSelect={setSelected} />
+          {selected && (
+            <Detail key={selected} id={selected} hubspotPortalId={hubspotPortalId}
+              onClose={() => setSelected(null)} onUpdated={onUpdated} />
+          )}
+        </div>
+      ) : (<>
       <section className="toolbar">
         <div className="tabs" role="tablist">
           <button className={filter === "all" ? "on" : ""} onClick={() => setFilter("all")}>
@@ -181,6 +197,73 @@ export default function Dashboard({ hubspotPortalId }: { hubspotPortalId: string
           />
         )}
       </div>
+      </>)}
+    </div>
+  );
+}
+
+function Visitors({ selected, onSelect }: { selected: string | null; onSelect: (id: string) => void }) {
+  const [rows, setRows] = useState<VisitorRow[] | null>(null);
+  const [onlyKnown, setOnlyKnown] = useState(false);
+  const [onlyBack, setOnlyBack] = useState(false);
+
+  useEffect(() => {
+    const load = () => fetch("/api/visitors", { cache: "no-store" }).then((r) => r.json()).then((d) => setRows(d.visitors ?? []));
+    load();
+    const t = setInterval(load, 30000);
+    return () => clearInterval(t);
+  }, []);
+
+  const list = (rows ?? [])
+    .filter((v) => !onlyKnown || !v.isIsp)
+    .filter((v) => !onlyBack || v.sessions > 1);
+
+  return (
+    <div>
+      <section className="toolbar">
+        <p className="muted small">
+          Chaque ligne est un navigateur (cookie accepté) ou une adresse IP. « Anonyme » : personne ni entreprise connue pour l&apos;instant ;
+          dès qu&apos;il remplit un formulaire ou clique dans un e-mail HubSpot, ses visites passent sous son nom.
+        </p>
+        <div className="toolbar-right">
+          <label className="check"><input type="checkbox" checked={onlyKnown} onChange={(e) => setOnlyKnown(e.target.checked)} /> Seulement les identifiés</label>
+          <label className="check"><input type="checkbox" checked={onlyBack} onChange={(e) => setOnlyBack(e.target.checked)} /> Revenus plusieurs fois</label>
+        </div>
+      </section>
+      <table className="table">
+        <thead>
+          <tr>
+            <th>Visiteur</th><th>Ville</th><th className="num">Visites</th><th className="num">Pages</th>
+            <th className="num">Pages clés</th><th>Arrivé par</th><th>Dernière visite</th><th>IP</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows === null && <tr><td colSpan={8} className="empty">Chargement…</td></tr>}
+          {rows !== null && !list.length && <tr><td colSpan={8} className="empty">Aucun visiteur.</td></tr>}
+          {list.map((v) => (
+            <tr key={v.key} className={selected === v.companyId ? "sel" : ""} onClick={() => onSelect(v.companyId)}>
+              <td>
+                {v.isIsp ? (
+                  <div className="anon">Anonyme</div>
+                ) : (
+                  <div className="visitor-name">{v.companyName}</div>
+                )}
+                <div className="muted small">
+                  {v.isIsp ? `via ${v.companyName}` : v.people.length ? `contact${v.people.length > 1 ? "s" : ""} : ${v.people.slice(0, 2).join(", ")}` : "entreprise identifiée"}
+                  {!v.cookie && " · sans cookie"}
+                </div>
+              </td>
+              <td>{v.city ?? "–"}</td>
+              <td className="num">{v.sessions}</td>
+              <td className="num">{v.pageviews}</td>
+              <td className="num">{v.keyPageviews || "–"}</td>
+              <td className="small">{v.source ?? <span className="muted">direct</span>}</td>
+              <td title={fmt(v.lastSeen)}>{timeAgo(v.lastSeen)}<div className="muted small">{v.lastPath}</div></td>
+              <td className="small muted">{v.ip ?? "–"}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   );
 }
@@ -292,6 +375,8 @@ function Detail({
       </div>
 
       <CompanyCrm companyId={id} version={crmVersion} onChanged={refreshCompany} />
+
+      <EntreprisePanel companyId={id} isIsp={company.isIsp} onAdded={() => { setCrmVersion((v) => v + 1); refreshCompany(); }} />
 
       <HubSpotPanel key={hsVersion} companyId={id} onChanged={reload}
         onImported={() => { setCrmVersion((v) => v + 1); refreshCompany(); }} />
