@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { STATUSES, type CompanyRow, type PageviewRow, type Status } from "@/lib/types";
 import HubSpotPanel from "./hubspot-panel";
+import CompanyCrm from "./company-crm";
 
 const statusLabel = (s: Status) => STATUSES.find((x) => x.id === s)?.label ?? s;
 
@@ -28,7 +29,7 @@ export default function Dashboard({ hubspotPortalId }: { hubspotPortalId: string
   const [mode, setMode] = useState<string>("");
   const [loading, setLoading] = useState(true);
   const [includeIsp, setIncludeIsp] = useState(false);
-  const [filter, setFilter] = useState<Status | "all">("all");
+  const [filter, setFilter] = useState<Status | "all" | "relances">("all");
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
 
@@ -55,7 +56,10 @@ export default function Dashboard({ hubspotPortalId }: { hubspotPortalId: string
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
     return companies
-      .filter((c) => filter === "all" || c.status === filter)
+      .filter((c) =>
+        filter === "all" ? true
+        : filter === "relances" ? isDueSoon(c.nextFollowUp)
+        : c.status === filter)
       .filter((c) => !q || `${c.name} ${c.domain ?? ""} ${c.city ?? ""}`.toLowerCase().includes(q))
       .sort((a, b) => b.score - a.score || b.lastSeen.localeCompare(a.lastSeen));
   }, [companies, filter, query]);
@@ -68,6 +72,7 @@ export default function Dashboard({ hubspotPortalId }: { hubspotPortalId: string
       week: real.filter((c) => new Date(c.lastSeen).getTime() > week).length,
       hot: real.filter((c) => c.score >= 60 && (c.status === "nouveau" || c.status === "a_contacter")).length,
       searching: real.filter((c) => c.status === "en_recherche").length,
+      due: companies.filter((c) => isDueSoon(c.nextFollowUp)).length,
     };
   }, [companies]);
 
@@ -94,7 +99,10 @@ export default function Dashboard({ hubspotPortalId }: { hubspotPortalId: string
         <div className="kpi"><span className="kpi-v">{counts.week}</span><span className="kpi-l">Entreprises vues (7 j)</span></div>
         <div className="kpi"><span className="kpi-v">{counts.hot}</span><span className="kpi-l">Chaudes, pas encore contactées</span></div>
         <div className="kpi"><span className="kpi-v">{counts.searching}</span><span className="kpi-l">En recherche de bureau</span></div>
-        <div className="kpi"><span className="kpi-v">{counts.total}</span><span className="kpi-l">Entreprises identifiées (total)</span></div>
+        <button className={`kpi kpi-btn ${counts.due ? "kpi-alert" : ""} ${filter === "relances" ? "on" : ""}`}
+          onClick={() => setFilter(filter === "relances" ? "all" : "relances")} title="Afficher les entreprises à relancer">
+          <span className="kpi-v">{counts.due}</span><span className="kpi-l">Relances à faire (aujourd&apos;hui ou en retard)</span>
+        </button>
       </section>
 
       <section className="toolbar">
@@ -129,12 +137,13 @@ export default function Dashboard({ hubspotPortalId }: { hubspotPortalId: string
               <th className="num">Pages clés</th>
               <th>Dernière visite</th>
               <th>Statut</th>
+              <th>Relance</th>
             </tr>
           </thead>
           <tbody>
-            {loading && <tr><td colSpan={8} className="empty">Chargement…</td></tr>}
+            {loading && <tr><td colSpan={9} className="empty">Chargement…</td></tr>}
             {!loading && !visible.length && (
-              <tr><td colSpan={8} className="empty">Aucune entreprise pour l&apos;instant. Installez le tag sur le site pour commencer.</td></tr>
+              <tr><td colSpan={9} className="empty">Aucune entreprise pour l&apos;instant. Installez le tag sur le site pour commencer.</td></tr>
             )}
             {visible.map((c) => (
               <tr key={c.id} className={selected === c.id ? "sel" : ""} onClick={() => setSelected(c.id)}>
@@ -145,7 +154,10 @@ export default function Dashboard({ hubspotPortalId }: { hubspotPortalId: string
                     {c.isIsp && <span className="pill">FAI</span>}
                     {c.hubspotId && <span className="pill pill-hs" title="Liée à HubSpot">HubSpot</span>}
                   </div>
-                  <div className="muted small">{c.domain ?? c.network ?? ""}</div>
+                  <div className="muted small">
+                    {c.domain ?? c.network ?? ""}
+                    {c.contacts > 0 && ` · ${c.contacts} contact${c.contacts > 1 ? "s" : ""}`}
+                  </div>
                 </td>
                 <td>{c.city ?? "–"}</td>
                 <td className="num">{c.sessions}</td>
@@ -153,6 +165,7 @@ export default function Dashboard({ hubspotPortalId }: { hubspotPortalId: string
                 <td className="num">{c.keyPageviews || "–"}</td>
                 <td title={fmt(c.lastSeen)}>{timeAgo(c.lastSeen)}</td>
                 <td><span className={`status status-${c.status}`}>{statusLabel(c.status)}</span></td>
+                <td>{c.nextFollowUp ? <FollowUpDate iso={c.nextFollowUp} /> : <span className="muted">–</span>}</td>
               </tr>
             ))}
           </tbody>
@@ -181,6 +194,7 @@ function Detail({
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [hsVersion, setHsVersion] = useState(0);
+  const [crmVersion, setCrmVersion] = useState(0);
 
   useEffect(() => {
     fetch(`/api/companies/${encodeURIComponent(id)}`)
@@ -191,6 +205,15 @@ function Detail({
         setDraft({ owner: d.company.owner, notes: d.company.notes, domain: d.company.domain ?? "" });
       });
   }, [id]);
+
+  // Après un ajout de contact / relance : met à jour la ligne de la liste (compteurs, prochaine relance)
+  const refreshCompany = async () => {
+    const d = await fetch(`/api/companies/${encodeURIComponent(id)}`).then((r) => r.json());
+    if (d.company) {
+      setCompany(d.company);
+      onUpdated(d.company);
+    }
+  };
 
   const reload = async () => {
     const d = await fetch(`/api/companies/${encodeURIComponent(id)}`).then((r) => r.json());
@@ -268,7 +291,10 @@ function Detail({
         </button>
       </div>
 
-      <HubSpotPanel key={hsVersion} companyId={id} onChanged={reload} />
+      <CompanyCrm companyId={id} version={crmVersion} onChanged={refreshCompany} />
+
+      <HubSpotPanel key={hsVersion} companyId={id} onChanged={reload}
+        onImported={() => { setCrmVersion((v) => v + 1); refreshCompany(); }} />
 
       <h3>Trouver d&apos;autres contacts</h3>
       <div className="links">
@@ -323,4 +349,25 @@ function groupBySession(pvs: PageviewRow[]): PageviewRow[][] {
     else groups.push([p]);
   }
   return groups;
+}
+
+function endOfToday(): number {
+  const d = new Date();
+  d.setHours(23, 59, 59, 999);
+  return d.getTime();
+}
+
+/** Relance prévue aujourd'hui ou en retard. */
+function isDueSoon(iso: string | null): boolean {
+  return !!iso && new Date(iso).getTime() <= endOfToday();
+}
+
+function FollowUpDate({ iso }: { iso: string }) {
+  const t = new Date(iso);
+  const today = new Date();
+  const label = t.toDateString() === today.toDateString()
+    ? "aujourd'hui"
+    : t.toLocaleDateString("fr-FR", { day: "numeric", month: "short" });
+  const cls = t.toDateString() === today.toDateString() ? "due due-today" : t < today ? "due due-late" : "due";
+  return <span className={cls} title={t.toLocaleString("fr-FR")}>{label}</span>;
 }

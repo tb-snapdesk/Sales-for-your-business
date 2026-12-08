@@ -54,6 +54,8 @@ export interface CompanyRow {
   sessions: number;
   keyPageviews: number;
   score: number;
+  contacts: number; // nombre de contacts enregistrés dans le Radar
+  nextFollowUp: string | null; // prochaine relance à faire (date), s'il y en a une
 }
 
 export interface PageviewRow {
@@ -76,4 +78,54 @@ export interface CompanyPatch {
   hubspotId?: string | null;
   domain?: string | null;
   name?: string;
+}
+
+/* ------------------------------------------------------------------ */
+/* Contacts et suivi des échanges : stockés uniquement dans le Radar   */
+/* ------------------------------------------------------------------ */
+
+export interface Contact {
+  id: string;
+  companyId: string;
+  name: string;
+  jobtitle: string;
+  email: string;
+  phone: string;
+  linkedin: string;
+  notes: string;
+  hubspotId: string | null; // si le contact a été copié depuis HubSpot (lecture seule)
+  createdAt: string;
+}
+
+export type ContactInput = Partial<Pick<Contact, "name" | "jobtitle" | "email" | "phone" | "linkedin" | "notes" | "hubspotId">>;
+
+export const ACTIVITY_TYPES = [
+  { id: "appel", label: "Appel" },
+  { id: "email", label: "E-mail" },
+  { id: "linkedin", label: "LinkedIn" },
+  { id: "rdv", label: "Rendez-vous / visite" },
+  { id: "note", label: "Note" },
+] as const;
+export type ActivityType = (typeof ACTIVITY_TYPES)[number]["id"];
+
+/** Un échange passé, ou une relance à faire si dueAt est renseigné. */
+export interface Activity {
+  id: string;
+  companyId: string;
+  contactId: string | null;
+  contactName: string | null;
+  type: ActivityType;
+  body: string;
+  dueAt: string | null;
+  done: boolean;
+  author: string;
+  createdAt: string;
+}
+
+export interface ActivityInput {
+  type: ActivityType;
+  body: string;
+  contactId: string | null;
+  dueAt: string | null;
+  author: string;
 }
