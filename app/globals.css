@@ -95,3 +95,26 @@ input, select, textarea { font: inherit; padding: 7px 9px; border: 1px solid var
   .layout { flex-direction: column; }
   .detail { width: 100%; position: static; max-height: none; }
 }
+
+/* HubSpot */
+.pill-hs { background: #fff0eb; color: #d9480f; }
+.error { color: #b42318; background: #fef3f2; border-radius: 7px; padding: 8px 10px; font-size: 13px; }
+.warn { color: #92400e; background: #fffbeb; border: 1px solid #fde68a; border-radius: 7px; padding: 8px 10px; font-size: 13px; margin: 0 0 10px; }
+.hs h3 { display: flex; align-items: center; gap: 4px; }
+.hs-card { border: 1px solid var(--line); border-radius: 9px; padding: 12px; }
+.hs-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.hs-name { font-weight: 650; color: var(--text); }
+.hs-meta { display: flex; flex-wrap: wrap; gap: 4px 14px; color: var(--muted); margin: 6px 0 4px; }
+.hs-meta b { color: var(--text); font-weight: 600; }
+.lc { font-size: 11px; padding: 2px 7px; border-radius: 10px; background: var(--cold-bg); color: var(--cold); }
+.lc-customer { background: #e3f6ea; color: #15803d; font-weight: 600; }
+.lc-opp { background: #e8efff; color: var(--accent); }
+.contacts, .candidates { list-style: none; padding: 0; margin: 8px 0; }
+.contacts li { padding: 6px 0; border-top: 1px solid var(--line); }
+.contacts a, .candidates a { color: var(--accent); text-decoration: none; }
+.contact-name { font-weight: 600; }
+.candidates li { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 0; border-top: 1px solid var(--line); }
+.candidates button, .link-btn { border: 1px solid var(--line); background: #fff; border-radius: 7px; padding: 5px 10px; font: inherit; cursor: pointer; }
+.link-btn { color: var(--muted); font-size: 12px; }
+.visitors { background: #f3f6ff; border-radius: 9px; padding: 8px 12px; margin-bottom: 10px; }
+.visitors .contacts li:first-child { border-top: none; }

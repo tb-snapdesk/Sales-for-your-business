@@ -87,12 +87,49 @@ Coller dans le `<head>` de toutes les pages (ou via Google Tag Manager, ou dans
 Si le site n'utilise pas le bandeau cookies HubSpot, ajouter `data-consent="manual"` et appeler
 `radar('consent', true)` quand le visiteur accepte les cookies.
 
+## Étape 2 : lien avec HubSpot
+
+![Aperçu HubSpot](docs/apercu-hubspot.png)
+
+Dans la fiche d'une entreprise, le bloc **HubSpot** :
+
+- **Repère les entreprises déjà connues** (recherche par domaine puis par nom) et affiche le cycle de vie
+  (Lead, Opportunité, Client…), le responsable, le nombre d'affaires et la date du dernier contact.
+  Un avertissement apparaît si l'entreprise est **déjà cliente**.
+- **Lier** à une fiche existante, ou **Créer dans HubSpot** en un clic. La création vérifie d'abord le domaine
+  pour éviter les doublons. Rien n'est créé automatiquement.
+- Affiche les **contacts HubSpot rattachés** à l'entreprise (fonction, e-mail, téléphone).
+- **Visiteurs reconnus** : si un visiteur qui a accepté les cookies est déjà un contact HubSpot, son nom s'affiche
+  (via le cookie `hubspotutk` et l'ancienne API contacts v1 de HubSpot).
+- Pour une entreprise liée, chaque **changement de statut, de notes ou de commercial** est ajouté
+  comme note sur l'entreprise dans HubSpot.
+- **Champs « Radar » dans HubSpot**, créés automatiquement au premier envoi (groupe « Radar prospects ») :
+  Score, Statut, Visites, Pages vues, Pages clés vues, Dernière visite, lien vers la fiche.
+  Ils sont mis à jour à chaque action et chaque jour à 6 h (tâche planifiée Vercel, `vercel.json`).
+  On peut s'en servir dans des listes et workflows HubSpot (ex. « Radar - Score > 60 et pas de contact depuis 30 jours »).
+
+Le Radar envoie ses informations vers HubSpot, mais ne lit pas encore les changements faits dans HubSpot :
+le statut se gère dans le Radar.
+
+### Mise en place
+
+1. Dans HubSpot : *Paramètres → Intégrations → Applications privées → Créer une application privée*,
+   avec ces droits (onglet *Scopes*) :
+   - `crm.objects.companies.read` et `crm.objects.companies.write`
+   - `crm.objects.contacts.read` (et `crm.objects.contacts.write` si HubSpot le demande pour les notes)
+   - `crm.objects.owners.read`
+   - `crm.schemas.companies.read` et `crm.schemas.companies.write` (création des champs Radar)
+2. Copier le jeton et le coller **directement dans Vercel** (*Settings → Environment Variables*) sous le nom
+   `HUBSPOT_TOKEN`. Ajouter aussi `APP_URL` (adresse du Radar) et `CRON_SECRET` (un long texte aléatoire).
+3. Redéployer. Le bloc HubSpot apparaît dans les fiches. En cas de droit manquant, le message d'erreur
+   indique lequel.
+
 ## Feuille de route
 
 | Étape | Contenu | Outils |
 |---|---|---|
 | **1. Fait** | Tag, collecte, identification IP gratuite (RDAP), score, tableau de bord avec statuts et notes | Vercel + Neon |
-| 2 | Lien HubSpot : créer / mettre à jour l'entreprise dans HubSpot en un clic, retrouver le contact via `hubspotutk`, synchroniser le statut | API HubSpot (application privée) |
+| **2. Fait** | Lien HubSpot : repérer les entreprises connues, créer ou lier en un clic, contacts, visiteurs reconnus, notes, champs Radar | API HubSpot (application privée) |
 | 3 | Meilleur taux d'identification : brancher une base IP → entreprise payante (IPinfo, Snitcher, Breeze Intelligence de HubSpot…) et enrichir avec le SIREN (API Pappers / INSEE Sirene) | `lib/enrich.ts` |
 | 4 | Alertes : e-mail ou Teams quand une entreprise dépasse un score ou visite la page tarifs | Vercel Cron / Azure Functions |
 | 5 | Intégration au site de l'entreprise (domaine dédié, SSO Microsoft) | Azure (si besoin) |
@@ -107,5 +144,8 @@ app/dashboard.tsx              interface
 lib/enrich.ts                  IP → entreprise (RDAP) + filtre FAI / robots
 lib/score.ts                   calcul du score d'intérêt
 lib/db.ts                      stockage Postgres ou mémoire (démo)
+lib/hubspot.ts                 API HubSpot (et faux HubSpot pour la démo)
+app/hubspot-panel.tsx          bloc HubSpot de la fiche entreprise
+app/api/hubspot/sync           mise à jour quotidienne des champs Radar
 proxy.ts                       mot de passe du tableau de bord
 ```
