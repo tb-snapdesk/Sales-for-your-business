@@ -29,7 +29,7 @@ const ISP_PATTERNS = [
   /online s\.?a\.?s/i, /hetzner/i, /digitalocean/i, /linode/i, /akamai/i, /cloudflare/i,
   /fastly/i, /apple/i, /icloud/i, /zscaler/i, /m247/i, /datacamp/i, /leaseweb/i,
   /choopa/i, /vultr/i, /oracle/i, /ionos/i, /1&1/i, /contabo/i, /nordvpn/i, /proton/i,
-  /private relay/i,
+  /private relay/i, /webaxys/i, /ikoula/i, /o2switch/i, /gandi/i, /infomaniak/i, /hostinger/i,
 ];
 
 // Mots génériques : cherchés seulement dans le nom de l'organisation et du réseau, pas dans les
@@ -37,6 +37,8 @@ const ISP_PATTERNS = [
 const GENERIC_PATTERNS = [
   /hosting/i, /datacenter/i, /data center/i, /colocation/i,
   /broadband/i, /telecom/i, /mobile/i, /cable/i, /residential/i, /\bdsl\b/i, /\badsl\b/i,
+  // FAI étrangers (Brésil, Espagne, Italie…) : « Servicos de Internet », « Provedor », « Telecomunicações »
+  /servi[cç]os? de internet/i, /provedor/i, /telecomunica/i, /internet service provider/i, /\bisp\b/i,
 ];
 
 export function looksLikeIsp(orgName?: string | null, network?: string | null, remarks?: string | null): boolean {
@@ -126,7 +128,7 @@ export async function identifyIp(ip: string): Promise<IpIdentity | null> {
         all.find((e) => e.roles?.includes("registrant") && vcardValue(e, "kind") === "org") ??
         all.find((e) => e.roles?.includes("registrant")) ??
         all.find((e) => vcardValue(e, "kind") === "org");
-      const orgName = (registrant && vcardValue(registrant, "fn")) || data.name || "Inconnu";
+      let orgName = (registrant && vcardValue(registrant, "fn")) || data.name || "Inconnu";
       const remarks = (data.remarks ?? []).flatMap((r) => r.description ?? []).join(" ");
 
       const emails = all
@@ -141,6 +143,10 @@ export async function identifyIp(ip: string): Promise<IpIdentity | null> {
         .map((m) => m.split("@")[1].toLowerCase());
       const ispDomain = allDomains.find((d) => ISP_DOMAINS.some(([re]) => re.test(d)));
       const ispName = ispDomain ? ISP_DOMAINS.find(([re]) => re.test(ispDomain))![1] : null;
+      // Code du registre (« ORG-WS55-RIPE ») à la place d'un nom : on prend le domaine de contact.
+      if (/^ORG-[A-Z0-9]+-RIPE$/i.test(orgName) && emails[0]) {
+        orgName = emails[0].split(".")[0].replace(/[-_]+/g, " ").replace(/(^|\s)\p{L}/gu, (m) => m.toUpperCase());
+      }
       const shownName = ispName ? `${ispName} (opérateur)` : orgName;
       value = {
         key: normalizeKey(shownName),
