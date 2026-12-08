@@ -3,8 +3,8 @@ import type { IpIdentity } from "./types";
 /**
  * Identification "IP -> organisation" à partir des registres publics (RDAP / WHOIS).
  *
- * Gratuit et sans clé : on interroge rdap.org, qui redirige vers le bon registre
- * (RIPE pour l'Europe, ARIN, etc.). Ça fonctionne quand l'entreprise possède sa
+ * Gratuit et sans clé : on interroge le RIPE, qui redirige vers le bon registre
+ * (ARIN, APNIC…) pour les adresses hors d'Europe. Ça fonctionne quand l'entreprise possède sa
  * propre plage d'IP (grands comptes, ETI, administrations, écoles…). Pour une
  * PME qui passe par une box Orange/SFR/Free, le registre ne renvoie que le FAI :
  * on la marque alors isIsp = true et elle n'apparaît pas comme prospect.
@@ -28,14 +28,21 @@ const ISP_PATTERNS = [
   /online s\.?a\.?s/i, /hetzner/i, /digitalocean/i, /linode/i, /akamai/i, /cloudflare/i,
   /fastly/i, /apple/i, /icloud/i, /zscaler/i, /m247/i, /datacamp/i, /leaseweb/i,
   /choopa/i, /vultr/i, /oracle/i, /ionos/i, /1&1/i, /contabo/i, /nordvpn/i, /proton/i,
-  /private relay/i, /hosting/i, /datacenter/i, /data center/i, /colocation/i,
-  /broadband/i, /telecom/i, /mobile/i, /cable/i, /residential/i, /\bdsl\b/i,
+  /private relay/i,
 ];
 
-export function looksLikeIsp(...texts: (string | null | undefined)[]): boolean {
-  const hay = texts.filter(Boolean).join(" ");
-  if (!hay) return true;
-  return ISP_PATTERNS.some((re) => re.test(hay));
+// Mots génériques : cherchés seulement dans le nom de l'organisation et du réseau, pas dans les
+// remarques libres du registre (« Worldline France hosting » est une vraie entreprise).
+const GENERIC_PATTERNS = [
+  /hosting/i, /datacenter/i, /data center/i, /colocation/i,
+  /broadband/i, /telecom/i, /mobile/i, /cable/i, /residential/i, /\bdsl\b/i, /\badsl\b/i,
+];
+
+export function looksLikeIsp(orgName?: string | null, network?: string | null, remarks?: string | null): boolean {
+  const names = [orgName, network].filter(Boolean).join(" ");
+  if (!names) return true;
+  const all = `${names} ${remarks ?? ""}`;
+  return ISP_PATTERNS.some((re) => re.test(all)) || GENERIC_PATTERNS.some((re) => re.test(names));
 }
 
 export function isPrivateIp(ip: string): boolean {
@@ -95,12 +102,8 @@ export async function identifyIp(ip: string): Promise<IpIdentity | null> {
 
   let value: IpIdentity | null = null;
   try {
-    const res = await fetch(`https://rdap.org/ip/${encodeURIComponent(ip)}`, {
-      headers: { accept: "application/rdap+json" },
-      redirect: "follow",
-      signal: AbortSignal.timeout(4000),
-    });
-    if (res.ok) {
+    const res = await rdapFetch(ip);
+    if (res) {
       const data = (await res.json()) as RdapResponse;
       const all = flatten(data.entities);
       const registrant =
@@ -126,11 +129,36 @@ export async function identifyIp(ip: string): Promise<IpIdentity | null> {
         source: "rdap",
       };
     }
-  } catch {
+  } catch (e) {
+    console.error("[radar] identification IP impossible", (e as Error).message);
     value = null;
   }
-  cache.set(ip, { at: Date.now(), value });
+  // Un échec (registre injoignable) n'est gardé qu'une minute, pour réessayer à la page suivante.
+  cache.set(ip, { at: value ? Date.now() : Date.now() - CACHE_MS + 60_000, value });
   return value;
+}
+
+/**
+ * Interroge d'abord le RIPE (registre européen, la plupart des visiteurs français) : il renvoie
+ * lui-même vers l'ARIN, l'APNIC… pour les autres adresses. rdap.org sert de secours ; il est derrière
+ * Cloudflare et refuse souvent les requêtes venant de serveurs (403), d'où l'ordre.
+ */
+async function rdapFetch(ip: string): Promise<Response | null> {
+  const id = encodeURIComponent(ip);
+  for (const url of [`https://rdap.db.ripe.net/ip/${id}`, `https://rdap.org/ip/${id}`]) {
+    try {
+      const res = await fetch(url, {
+        headers: { accept: "application/rdap+json", "user-agent": "RadarProspects/1.0 (rdap lookup)" },
+        redirect: "follow",
+        signal: AbortSignal.timeout(5000),
+      });
+      if (res.ok && (res.headers.get("content-type") || "").includes("json")) return res;
+      console.error("[radar] RDAP", url.split("/ip/")[0], res.status);
+    } catch (e) {
+      console.error("[radar] RDAP", url.split("/ip/")[0], (e as Error).message);
+    }
+  }
+  return null;
 }
 
 const BOT_UA = /bot|crawl|spider|slurp|headless|lighthouse|pingdom|uptime|monitor|preview|facebookexternalhit|curl|wget|python|axios|node-fetch/i;

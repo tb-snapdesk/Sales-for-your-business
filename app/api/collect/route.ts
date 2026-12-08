@@ -1,7 +1,9 @@
 import { NextRequest } from "next/server";
 import { after } from "next/server";
 import { getStore } from "@/lib/db";
-import { identifyIp, isBot } from "@/lib/enrich";
+import { identifyIp, isBot, normalizeKey } from "@/lib/enrich";
+import { hubspot } from "@/lib/hubspot-server";
+import type { IpIdentity } from "@/lib/types";
 import type { Hit } from "@/lib/types";
 
 /**
@@ -72,7 +74,14 @@ export async function POST(req: NextRequest) {
   after(async () => {
     // IP impossible à identifier (registre injoignable, IP privée…) : la visite est quand même
     // enregistrée, sous "Non identifié" (masqué comme les FAI), pour que le suivi de l'installation reste juste.
-    const identity = (await identifyIp(ip)) ?? {
+    let identity = await identifyIp(ip);
+    // IP non identifiable (box, 4G, VPN…) mais visiteur déjà contact HubSpot (cookie accepté) :
+    // on rattache la visite à l'entreprise de ce contact. HubSpot est seulement lu.
+    if ((!identity || identity.isIsp) && hit.hubspotutk) {
+      const company = await companyFromHubSpot(hit.hubspotutk);
+      if (company) identity = company;
+    }
+    identity ??= {
       key: "non-identifie", name: "Non identifié", domain: null, network: null,
       country: null, isIsp: true, source: "aucune",
     };
@@ -80,4 +89,25 @@ export async function POST(req: NextRequest) {
   });
 
   return new Response(null, { status: 204, headers });
+}
+
+const utkCache = new Map<string, { at: number; value: IpIdentity | null }>();
+
+async function companyFromHubSpot(utk: string): Promise<IpIdentity | null> {
+  const hit = utkCache.get(utk);
+  if (hit && Date.now() - hit.at < 6 * 60 * 60 * 1000) return hit.value;
+  let value: IpIdentity | null = null;
+  try {
+    const c = await hubspot()?.companyByUtk(utk);
+    if (c) {
+      value = {
+        key: normalizeKey(c.name), name: c.name, domain: c.domain, network: null,
+        country: null, isIsp: false, source: "hubspot",
+      };
+    }
+  } catch (e) {
+    console.error("[radar] HubSpot (cookie)", (e as Error).message);
+  }
+  utkCache.set(utk, { at: Date.now(), value });
+  return value;
 }
