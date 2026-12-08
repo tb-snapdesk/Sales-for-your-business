@@ -19,7 +19,11 @@ export default async function Installation() {
   const h = await headers();
   const host = h.get("x-forwarded-host") || h.get("host") || "VOTRE-RADAR.vercel.app";
   const proto = h.get("x-forwarded-proto") || (host.startsWith("localhost") ? "http" : "https");
-  const base = `${proto}://${host}`;
+  // Adresse stable à mettre dans le tag : RADAR_PUBLIC_URL si définie, sinon le domaine de production
+  // fourni par Vercel. Surtout pas l'adresse d'un déploiement précis (souvent protégée et figée).
+  const prodHost = process.env.VERCEL_PROJECT_PRODUCTION_URL;
+  const base = (process.env.RADAR_PUBLIC_URL || (prodHost ? `https://${prodHost}` : `${proto}://${host}`)).replace(/\/$/, "");
+  const onOtherHost = !!prodHost && !process.env.RADAR_PUBLIC_URL && host !== prodHost;
   const stats = await getStore().stats();
   const live = stats.lastHit && Date.now() - new Date(stats.lastHit).getTime() < 24 * 3_600_000;
   const origins = process.env.ALLOWED_ORIGINS || "";
@@ -45,6 +49,21 @@ export default async function Installation() {
             Domaines autorisés à envoyer des visites : {origins ? origins : "tous (ALLOWED_ORIGINS vide)"}
           </div>
         </div>
+      </section>
+
+      <section className="card warn-card">
+        <h2>Avant d&apos;installer</h2>
+        <ul className="muted small steps">
+          <li>
+            Le tag doit pointer vers l&apos;adresse de production du Radar : <b>{base}</b>.
+            {onOtherHost && <> Vous consultez actuellement une autre adresse ({host}) : ne l&apos;utilisez pas dans le tag.</>}
+          </li>
+          <li>
+            Le tag et la réception des visites doivent être <b>publics</b>. Dans Vercel, Settings → Deployment Protection,
+            la « Vercel Authentication » ne doit pas protéger le domaine de production. Le tableau de bord reste protégé
+            par DASHBOARD_PASSWORD.
+          </li>
+        </ul>
       </section>
 
       <section className="card">

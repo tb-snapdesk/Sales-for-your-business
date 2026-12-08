@@ -39,6 +39,8 @@ export interface HubSpotApi {
   getCompany(id: string): Promise<HsCompany | null>;
   companyContacts(id: string): Promise<HsContact[]>;
   contactByUtk(utk: string): Promise<HsContact | null>;
+  /** Entreprise HubSpot du contact reconnu par son cookie hubspotutk (lecture seule). */
+  companyByUtk(utk: string): Promise<HsCompany | null>;
 }
 
 export class HubSpotError extends Error {
@@ -206,6 +208,20 @@ function liveApi(token: string): HubSpotApi {
         return null; // visiteur inconnu de HubSpot (ou API indisponible)
       }
     },
+
+    async companyByUtk(utk) {
+      const contact = await this.contactByUtk(utk);
+      if (!contact) return null;
+      try {
+        const assoc = await hs<{ results: { toObjectId: number | string }[] }>(
+          `/crm/v4/objects/contacts/${encodeURIComponent(contact.id)}/associations/companies?limit=1`,
+        );
+        const first = assoc.results[0];
+        return first ? await this.getCompany(String(first.toObjectId)) : null;
+      } catch {
+        return null;
+      }
+    },
   };
 }
 
@@ -246,6 +262,9 @@ function mockApi(): HubSpotApi {
     },
     async contactByUtk(utk) {
       return utk === "demo-utk-claire" ? contacts.get("9001")![0] : null;
+    },
+    async companyByUtk(utk) {
+      return utk === "demo-utk-claire" ? companies.get("9001")! : null;
     },
   };
 }

@@ -183,3 +183,4 @@ input, select, textarea { font: inherit; padding: 7px 9px; border: 1px solid var
 .t-rdv { background: #e3f6ea; color: #15803d; }
 .t-email { background: #f1e9ff; color: #6d28d9; }
 .t-linkedin { background: #e0f2fe; color: #0369a1; }
+.warn-card { border-color: #fde68a; background: #fffbeb; }
