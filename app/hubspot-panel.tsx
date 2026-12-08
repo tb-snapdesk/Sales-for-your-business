@@ -49,7 +49,7 @@ export default function HubSpotPanel({ companyId, onChanged }: { companyId: stri
   }, [companyId]);
 
   const act = async (body: Record<string, string>) => {
-    if (body.action === "unlink" && !confirm("Délier cette entreprise de sa fiche HubSpot ?")) return;
+    if (body.action === "unlink" && !confirm("Retirer le lien avec cette fiche HubSpot ? (rien n'est modifié dans HubSpot)")) return;
     setBusy(true);
     setError(null);
     const res = await fetch(`/api/companies/${encodeURIComponent(companyId)}/hubspot`, {
@@ -66,7 +66,7 @@ export default function HubSpotPanel({ companyId, onChanged }: { companyId: stri
   return (
     <section className="hs">
       <h3>
-        HubSpot
+        HubSpot <span className="muted small ro">lecture seule</span>
         {"mode" in data && data.mode === "mock" && <span className="pill pill-warn">démo</span>}
       </h3>
 
@@ -111,7 +111,7 @@ export default function HubSpotPanel({ companyId, onChanged }: { companyId: stri
         <div>
           {data.candidates.length > 0 ? (
             <>
-              <p className="small">Fiches HubSpot qui pourraient correspondre :</p>
+              <p className="small">Fiches HubSpot qui pourraient correspondre. « Lier » enregistre le lien dans le Radar uniquement :</p>
               <ul className="candidates">
                 {data.candidates.map((c) => (
                   <li key={c.id}>
@@ -127,11 +127,8 @@ export default function HubSpotPanel({ companyId, onChanged }: { companyId: stri
               </ul>
             </>
           ) : (
-            <p className="muted small">Cette entreprise n&apos;est pas encore dans HubSpot.</p>
+            <p className="muted small">Aucune fiche HubSpot ne correspond : entreprise inconnue de HubSpot.</p>
           )}
-          <button className="primary" disabled={busy} onClick={() => act({ action: "create" })}>
-            {busy ? "…" : "Créer dans HubSpot"}
-          </button>
         </div>
       )}
     </section>

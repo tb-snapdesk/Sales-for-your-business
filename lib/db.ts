@@ -74,7 +74,11 @@ const SCHEMA = [
 function pgStore(url: string): Store {
   const sql = neon(url);
   let ready: Promise<unknown> | null = null;
-  const migrate = () => (ready ??= (async () => { for (const q of SCHEMA) await sql.query(q); })());
+  const migrate = () =>
+    (ready ??= (async () => { for (const q of SCHEMA) await sql.query(q); })().catch((e) => {
+      ready = null; // on retentera à la prochaine requête (ex. base en veille)
+      throw e;
+    }));
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const toCompany = (r: any): CompanyRow => {

@@ -177,7 +177,6 @@ function Detail({
   const [draft, setDraft] = useState({ owner: "", notes: "", domain: "" });
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
-  const [hsError, setHsError] = useState<string | null>(null);
   const [hsVersion, setHsVersion] = useState(0);
 
   useEffect(() => {
@@ -206,7 +205,6 @@ function Detail({
     });
     const d = await res.json();
     setSaving(false);
-    setHsError(d.hubspotError ?? null);
     if (d.company) {
       setCompany(d.company);
       onUpdated(d.company);
@@ -266,7 +264,6 @@ function Detail({
           {saving ? "Enregistrement…" : saved ? "Enregistré ✓" : "Enregistrer"}
         </button>
       </div>
-      {hsError && <p className="error">Enregistré dans le Radar, mais pas dans HubSpot : {hsError}</p>}
 
       <HubSpotPanel key={hsVersion} companyId={id} onChanged={reload} />
 
