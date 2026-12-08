@@ -1,3 +1,4 @@
+import dns from "node:dns/promises";
 import type { IpIdentity } from "./types";
 
 /**
@@ -88,6 +89,9 @@ interface RdapEntity {
 }
 interface RdapResponse {
   name?: string;
+  startAddress?: string;
+  endAddress?: string;
+  ipVersion?: string;
   country?: string;
   remarks?: { description?: string[] }[];
   entities?: RdapEntity[];
@@ -147,6 +151,21 @@ export async function identifyIp(ip: string): Promise<IpIdentity | null> {
         isIsp: !!ispName || looksLikeIsp(orgName, data.name, remarks),
         source: "rdap",
       };
+      // Plage déclarée au registre au nom du client de l'opérateur (ligne pro avec IP fixe) :
+      // le nom du réseau est celui de l'entreprise (ex. « FR-COMEARTH », 8 adresses chez Orange).
+      const client = value.isIsp ? customerAssignment(data, remarks) : null;
+      if (client) {
+        const clientDomain = allDomains.find((d) => !GENERIC_MAIL_DOMAINS.test(d) && !ISP_DOMAINS.some(([re]) => re.test(d))) ?? null;
+        value = { ...value, key: normalizeKey(client), name: client, domain: clientDomain, isIsp: false, source: "registre (client opérateur)" };
+      } else if (/zscaler/i.test(`${orgName} ${data.name}`)) {
+        // Passerelle de sécurité des grandes entreprises : on sait que c'est un grand compte, pas lequel.
+        value = { ...value, key: "grand-compte-zscaler", name: "Grande entreprise (passerelle Zscaler)" };
+      }
+      // Dernier recours gratuit : le nom DNS de l'adresse IP (certaines entreprises le personnalisent).
+      if (value.isIsp) {
+        const fromDns = await reverseDnsCompany(ip);
+        if (fromDns) value = { ...value, ...fromDns };
+      }
     }
   } catch (e) {
     console.error("[radar] identification IP impossible", (e as Error).message);
@@ -155,6 +174,56 @@ export async function identifyIp(ip: string): Promise<IpIdentity | null> {
   // Un échec (registre injoignable) n'est gardé qu'une minute, pour réessayer à la page suivante.
   cache.set(ip, { at: value ? Date.now() : Date.now() - CACHE_MS + 60_000, value });
   return value;
+}
+
+// Noms de réseau génériques des opérateurs (pools d'abonnés, infrastructure…).
+const GENERIC_NETNAME =
+  /adsl|dsl|ftth|fttx|fttb|ftto|pool|\bbas\b|-bas|broadband|cable|wireline|wireless|subscri|dynamic|static|customer|client|users?\b|user-|internet|mobile|ip2000|infra|nat\b|cgn|residential|reseau|network|backbone|pppoe|dhcp|ip-?pool|^fr-ipefix|^bouygtel|^sfr|^ncnum|^fr-ncnum|orange|wanadoo|numericable|proxad|free|bytel|unyc|lebara|completel|colt/i;
+
+/** Nom d'entreprise si la plage est une petite attribution au nom d'un client de l'opérateur. */
+function customerAssignment(data: RdapResponse, remarks: string): string | null {
+  const net = data.name || "";
+  if (!net || GENERIC_NETNAME.test(net) || GENERIC_NETNAME.test(remarks.slice(0, 80))) return null;
+  if (ISP_PATTERNS.some((re) => re.test(net))) return null;
+  // Petite plage seulement (IPv4 : 256 adresses au plus) : un grand bloc est un pool d'abonnés.
+  const toNum = (a?: string) => (a && /^\d+\.\d+\.\d+\.\d+$/.test(a) ? a.split(".").reduce((n, x) => n * 256 + Number(x), 0) : null);
+  const start = toNum(data.startAddress);
+  const end = toNum(data.endAddress);
+  if (start === null || end === null || end - start + 1 > 256) return null;
+  const cleaned = net
+    .replace(/^(fr|eu|be|ch|lu|uk|de)-/i, "")
+    .replace(/-?(net|lan|wan|ip|ips|ipv4|fibre|fiber|sdsl|\d{6,8}|\d+)$/gi, "")
+    .replace(/[-_]+/g, " ")
+    .trim();
+  if (cleaned.length < 3) return null;
+  return cleaned.toLowerCase().replace(/(^|\s)\p{L}/gu, (m) => m.toUpperCase());
+}
+
+// Domaines des noms DNS génériques (abonnés des opérateurs, hébergeurs, clouds).
+const GENERIC_DNS = /(wanadoo|orange|francetelecom|proxad|free|sfr|numericable|bbox|bouyguestelecom|bytel|unyc|ipefix|completel|colt|lebara|amazonaws|googleusercontent|1e100|cloudfront|akamai|cloudflare|azure|microsoft|ovh|scaleway|online|hetzner|your-server|linode|digitalocean|vultr|zscaler|apple|icloud|static|dynamic|dsl|adsl|ftth|fibre|cable|pool|customer|client|dhcp|ppp|in-addr|ip6|arpa|rev|host|res|abo)\b/i;
+
+/** Nom DNS de l'IP qui désigne un domaine d'entreprise (ex. mail.acme.fr → acme.fr). */
+async function reverseDnsCompany(ip: string): Promise<Partial<IpIdentity> | null> {
+  try {
+    const names = await Promise.race([
+      dns.reverse(ip),
+      new Promise<string[]>((resolve) => setTimeout(() => resolve([]), 1500)),
+    ]);
+    for (const host of names) {
+      const labels = host.toLowerCase().replace(/\.$/, "").split(".");
+      if (labels.length < 2) continue;
+      const twoLevel = /^(co|com|org|gouv|asso|net)$/.test(labels[labels.length - 2]) && labels.length >= 3;
+      const domain = labels.slice(twoLevel ? -3 : -2).join(".");
+      const root = domain.split(".")[0];
+      // Un nom générique ou rempli de chiffres (adresse IP recopiée) n'apprend rien.
+      if (GENERIC_DNS.test(host) || /\d{1,3}[-.]\d{1,3}[-.]\d{1,3}/.test(host) || root.length < 3) continue;
+      const name = root.replace(/[-_]+/g, " ").replace(/(^|\s)\p{L}/gu, (m) => m.toUpperCase());
+      return { key: normalizeKey(domain), name, domain, isIsp: false, source: "DNS inverse" };
+    }
+  } catch {
+    /* pas de nom DNS */
+  }
+  return null;
 }
 
 /**
