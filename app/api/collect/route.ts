@@ -4,6 +4,7 @@ import { getStore } from "@/lib/db";
 import { identifyIp, isBot, normalizeKey } from "@/lib/enrich";
 import { hubspot } from "@/lib/hubspot-server";
 import type { IpIdentity } from "@/lib/types";
+import type { HsContact } from "@/lib/hubspot";
 import type { Hit } from "@/lib/types";
 
 /**
@@ -77,33 +78,62 @@ export async function POST(req: NextRequest) {
     let identity = await identifyIp(ip);
     // IP non identifiable (box, 4G, VPN…) mais visiteur déjà contact HubSpot (cookie accepté) :
     // on rattache la visite à l'entreprise de ce contact. HubSpot est seulement lu.
+    let known: HsContact | null = null;
     if ((!identity || identity.isIsp) && hit.hubspotutk) {
-      const company = await companyFromHubSpot(hit.hubspotutk);
-      if (company) identity = company;
+      const found = await fromHubSpot(hit.hubspotutk);
+      if (found) {
+        identity = found.identity;
+        known = found.contact;
+      }
     }
     identity ??= {
       key: "non-identifie", name: "Non identifié", domain: null, network: null,
       country: null, isIsp: true, source: "aucune",
     };
-    await getStore().recordHit(identity, hit);
+    const store = getStore();
+    await store.recordHit(identity, hit);
+    // Le visiteur reconnu est ajouté aux contacts de la fiche dans le Radar (pas dans HubSpot).
+    if (known) {
+      const existing = await store.listContacts(identity.key);
+      const email = (known.email || "").toLowerCase();
+      if (!existing.some((c) => c.hubspotId === known!.id || (email && c.email.toLowerCase() === email))) {
+        await store.createContact(identity.key, {
+          name: known.name, jobtitle: known.jobtitle ?? "", email: known.email ?? "", phone: known.phone ?? "",
+          hubspotId: known.id, notes: "Reconnu automatiquement lors d'une visite du site (cookie HubSpot).",
+        });
+      }
+    }
   });
 
   return new Response(null, { status: 204, headers });
 }
 
-const utkCache = new Map<string, { at: number; value: IpIdentity | null }>();
+const WEBMAIL = /^(gmail|googlemail|hotmail|outlook|live|msn|yahoo|ymail|icloud|me|mac|aol|proton|protonmail|gmx|orange|wanadoo|free|sfr|neuf|laposte|bbox|numericable|club-internet)\./i;
+const utkCache = new Map<string, { at: number; value: { identity: IpIdentity; contact: HsContact } | null }>();
 
-async function companyFromHubSpot(utk: string): Promise<IpIdentity | null> {
+/**
+ * Visiteur dont le cookie hubspotutk correspond à un contact HubSpot (il a déjà rempli un formulaire
+ * ou cliqué dans un e-mail) : on rattache la visite à son entreprise HubSpot, sinon au domaine de son
+ * e-mail professionnel, sinon à la personne elle-même. HubSpot est seulement lu.
+ */
+async function fromHubSpot(utk: string) {
   const hit = utkCache.get(utk);
   if (hit && Date.now() - hit.at < 6 * 60 * 60 * 1000) return hit.value;
-  let value: IpIdentity | null = null;
+  let value: { identity: IpIdentity; contact: HsContact } | null = null;
   try {
-    const c = await hubspot()?.companyByUtk(utk);
-    if (c) {
-      value = {
-        key: normalizeKey(c.name), name: c.name, domain: c.domain, network: null,
-        country: null, isIsp: false, source: "hubspot",
-      };
+    const hs = hubspot();
+    const contact = hs ? await hs.contactByUtk(utk) : null;
+    if (hs && contact) {
+      const company = await hs.companyByUtk(utk);
+      const mailDomain = contact.email?.split("@")[1]?.toLowerCase() || null;
+      const proDomain = mailDomain && !WEBMAIL.test(mailDomain) ? mailDomain : null;
+      const base = { network: null, country: null, isIsp: false, source: "hubspot" };
+      const identity: IpIdentity = company
+        ? { ...base, key: normalizeKey(company.name), name: company.name, domain: company.domain }
+        : proDomain
+          ? { ...base, key: normalizeKey(proDomain), name: proDomain, domain: proDomain }
+          : { ...base, key: `contact-${contact.id}`, name: contact.name, domain: null };
+      value = { identity, contact };
     }
   } catch (e) {
     console.error("[radar] HubSpot (cookie)", (e as Error).message);

@@ -26,7 +26,8 @@ Site snapdesk.co                      Vercel (ce projet)                        
 2. **Le serveur** récupère l'adresse IP de la requête et interroge les registres publics (RDAP du RIPE, qui renvoie
    vers l'ARIN, l'APNIC… si besoin) pour savoir à quelle organisation appartient cette IP.
    Si l'IP ne donne rien (box, 4G, VPN) mais que le visiteur a accepté les cookies et qu'il est déjà un contact
-   HubSpot, la visite est rattachée à l'entreprise de ce contact (HubSpot est seulement lu). L'IP n'est jamais stockée, seulement l'entreprise trouvée.
+   HubSpot, la visite est rattachée à l'entreprise de ce contact, sinon au domaine de son e-mail pro, sinon à la
+   personne elle-même ; le contact (nom, e-mail, fonction) est ajouté à la fiche dans le Radar. HubSpot est seulement lu. L'IP n'est jamais stockée, seulement l'entreprise trouvée.
 3. Les FAI grand public (Orange, SFR, Free…), opérateurs mobiles, hébergeurs et VPN sont reconnus
    et masqués par défaut : ce ne sont pas des prospects identifiables.
 4. **Le tableau de bord** classe les entreprises par score d'intérêt (pages vues, pages clés comme tarifs / contact / espaces,
