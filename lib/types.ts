@@ -65,6 +65,7 @@ export interface PageviewRow {
   visitorId: string | null;
   utmSource: string | null;
   utmCampaign: string | null;
+  hubspotutk: string | null;
   ts: string;
 }
 

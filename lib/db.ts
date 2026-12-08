@@ -131,7 +131,7 @@ function pgStore(url: string): Store {
         pageviews: pvs.map((p) => ({
           id: String(p.id), url: p.url, path: p.path, title: p.title, referrer: p.referrer,
           visitorId: p.visitor_id, utmSource: p.utm_source, utmCampaign: p.utm_campaign,
-          ts: new Date(p.ts).toISOString(),
+          hubspotutk: p.hubspotutk, ts: new Date(p.ts).toISOString(),
         })),
       };
     },
@@ -194,7 +194,7 @@ function memoryStore(): Store {
       pvs.push({
         id: String(pvs.length + 1), companyId: idt.key, sessionId: hit.sessionId, url: hit.url, path: hit.path,
         title: hit.title, referrer: hit.referrer, visitorId: hit.visitorId, utmSource: hit.utmSource,
-        utmCampaign: hit.utmCampaign, ts,
+        utmCampaign: hit.utmCampaign, hubspotutk: hit.hubspotutk, ts,
       });
     },
     async listCompanies({ includeIsp }) {
@@ -251,13 +251,14 @@ function seed(companies: Map<string, MemCompany>, pvs: MemPv[]) {
       id, name, domain, network, country: "FR", city, isIsp, status,
       owner: status === "contacte" || status === "en_recherche" ? "Thomas" : "",
       notes: status === "en_recherche" ? "Cherche 15-20 postes pour mars, budget à confirmer." : "",
-      hubspotId: null, firstSeen: times[0], lastSeen: times[times.length - 1],
+      hubspotId: id === "cabinet-vasseur-avocats" ? "9002" : null, firstSeen: times[0], lastSeen: times[times.length - 1],
     });
     for (const [path, title, hoursAgo, sid] of views) {
       pvs.push({
         id: String(pvs.length + 1), companyId: id, sessionId: `${id}-${sid}`, visitorId: `${id}-v`,
         url: `https://www.snapdesk.co${path}`, path, title, referrer: path === "/" ? "https://www.google.com/" : "",
         utmSource: null, utmCampaign: null, ts: new Date(now - hoursAgo * h).toISOString(),
+        hubspotutk: id === "meridia-software" && sid === "f" ? "demo-utk-claire" : null,
       });
     }
   }

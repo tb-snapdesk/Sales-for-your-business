@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { STATUSES, type CompanyRow, type PageviewRow, type Status } from "@/lib/types";
+import HubSpotPanel from "./hubspot-panel";
 
 const statusLabel = (s: Status) => STATUSES.find((x) => x.id === s)?.label ?? s;
 
@@ -30,6 +31,12 @@ export default function Dashboard({ hubspotPortalId }: { hubspotPortalId: string
   const [filter, setFilter] = useState<Status | "all">("all");
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
+
+  // Lien direct vers une fiche (utilisé par le champ "Radar - Fiche" dans HubSpot)
+  useEffect(() => {
+    const c = new URLSearchParams(window.location.search).get("c");
+    if (c) setSelected(c);
+  }, []);
 
   const load = useCallback(async () => {
     const res = await fetch(`/api/companies${includeIsp ? "?isp=1" : ""}`, { cache: "no-store" });
@@ -130,7 +137,11 @@ export default function Dashboard({ hubspotPortalId }: { hubspotPortalId: string
               <tr key={c.id} className={selected === c.id ? "sel" : ""} onClick={() => setSelected(c.id)}>
                 <td><ScoreBadge score={c.score} /></td>
                 <td>
-                  <div className="name">{c.name}{c.isIsp && <span className="pill">FAI</span>}</div>
+                  <div className="name">
+                    {c.name}
+                    {c.isIsp && <span className="pill">FAI</span>}
+                    {c.hubspotId && <span className="pill pill-hs" title="Liée à HubSpot">HubSpot</span>}
+                  </div>
                   <div className="muted small">{c.domain ?? c.network ?? ""}</div>
                 </td>
                 <td>{c.city ?? "–"}</td>
@@ -166,6 +177,8 @@ function Detail({
   const [draft, setDraft] = useState({ owner: "", notes: "", domain: "" });
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [hsError, setHsError] = useState<string | null>(null);
+  const [hsVersion, setHsVersion] = useState(0);
 
   useEffect(() => {
     fetch(`/api/companies/${encodeURIComponent(id)}`)
@@ -177,6 +190,13 @@ function Detail({
       });
   }, [id]);
 
+  const reload = async () => {
+    const d = await fetch(`/api/companies/${encodeURIComponent(id)}`).then((r) => r.json());
+    setCompany(d.company);
+    onUpdated(d.company);
+    setHsVersion((v) => v + 1);
+  };
+
   const save = async (patch: Record<string, unknown>) => {
     setSaving(true);
     const res = await fetch(`/api/companies/${encodeURIComponent(id)}`, {
@@ -186,6 +206,7 @@ function Detail({
     });
     const d = await res.json();
     setSaving(false);
+    setHsError(d.hubspotError ?? null);
     if (d.company) {
       setCompany(d.company);
       onUpdated(d.company);
@@ -245,13 +266,16 @@ function Detail({
           {saving ? "Enregistrement…" : saved ? "Enregistré ✓" : "Enregistrer"}
         </button>
       </div>
+      {hsError && <p className="error">Enregistré dans le Radar, mais pas dans HubSpot : {hsError}</p>}
 
-      <h3>Trouver le bon contact</h3>
+      <HubSpotPanel key={hsVersion} companyId={id} onChanged={reload} />
+
+      <h3>Trouver d&apos;autres contacts</h3>
       <div className="links">
-        {hubspotPortalId && (
+        {hubspotPortalId && !company.hubspotId && (
           <a target="_blank" rel="noreferrer"
             href={`https://app.hubspot.com/contacts/${hubspotPortalId}/objects/0-2/views/all/list?query=${encodeURIComponent(lookup)}`}>
-            HubSpot
+            Rechercher dans HubSpot
           </a>
         )}
         <a target="_blank" rel="noreferrer" href={`https://www.pappers.fr/recherche?q=${encodeURIComponent(company.name)}`}>Pappers</a>
