@@ -181,6 +181,14 @@ async function rdapFetch(ip: string): Promise<Response | null> {
 }
 
 const BOT_UA = /bot|crawl|spider|slurp|headless|lighthouse|pingdom|uptime|monitor|preview|facebookexternalhit|curl|wget|python|axios|node-fetch/i;
+/** Type d'appareil d'après le navigateur. */
+export function deviceOf(ua: string | null): "mobile" | "tablette" | "ordinateur" | null {
+  if (!ua) return null;
+  if (/ipad|tablet|kindle|silk|(android(?!.*mobile))/i.test(ua)) return "tablette";
+  if (/mobi|iphone|ipod|android|windows phone|blackberry|opera mini/i.test(ua)) return "mobile";
+  return "ordinateur";
+}
+
 export function isBot(userAgent: string | null): boolean {
   return !userAgent || BOT_UA.test(userAgent);
 }

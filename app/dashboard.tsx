@@ -158,7 +158,7 @@ export default function Dashboard({ hubspotPortalId }: { hubspotPortalId: string
             </tr>
           </thead>
           <tbody>
-            {loading && <tr><td colSpan={9} className="empty">Chargement…</td></tr>}
+            {loading && <tr><td colSpan={10} className="empty">Chargement…</td></tr>}
             {!loading && !visible.length && (
               <tr><td colSpan={9} className="empty">Aucune entreprise pour l&apos;instant. Installez le tag sur le site pour commencer.</td></tr>
             )}
@@ -207,6 +207,7 @@ function Visitors({ selected, onSelect }: { selected: string | null; onSelect: (
   const [rows, setRows] = useState<VisitorRow[] | null>(null);
   const [onlyKnown, setOnlyKnown] = useState(false);
   const [onlyBack, setOnlyBack] = useState(false);
+  const [onlyDesktop, setOnlyDesktop] = useState(false);
 
   const load = useCallback(
     () => fetch("/api/visitors", { cache: "no-store" }).then((r) => r.json()).then((d) => setRows(d.visitors ?? [])),
@@ -220,7 +221,10 @@ function Visitors({ selected, onSelect }: { selected: string | null; onSelect: (
 
   const list = (rows ?? [])
     .filter((v) => !onlyKnown || !v.isIsp)
-    .filter((v) => !onlyBack || v.sessions > 1);
+    .filter((v) => !onlyBack || v.sessions > 1)
+    .filter((v) => !onlyDesktop || v.device !== "mobile");
+  const anon = (rows ?? []).filter((v) => v.isIsp);
+  const anonMobile = anon.filter((v) => v.device === "mobile").length;
 
   return (
     <div>
@@ -234,18 +238,25 @@ function Visitors({ selected, onSelect }: { selected: string | null; onSelect: (
         <div className="toolbar-right">
           <label className="check"><input type="checkbox" checked={onlyKnown} onChange={(e) => setOnlyKnown(e.target.checked)} /> Seulement les identifiés</label>
           <label className="check"><input type="checkbox" checked={onlyBack} onChange={(e) => setOnlyBack(e.target.checked)} /> Revenus plusieurs fois</label>
+          <label className="check"><input type="checkbox" checked={onlyDesktop} onChange={(e) => setOnlyDesktop(e.target.checked)} /> Sans les téléphones</label>
         </div>
       </section>
+      {anon.length > 0 && (
+        <p className="small" style={{ margin: "0 0 10px" }}>
+          Anonymes : <b>{anon.length - anonMobile}</b> sur ordinateur ou tablette (identifiables : entreprise derrière la box du bureau),{" "}
+          <b>{anonMobile}</b> sur téléphone (en 4G, quasi impossibles à identifier).
+        </p>
+      )}
       <table className="table">
         <thead>
           <tr>
-            <th>Visiteur</th><th>Ville</th><th className="num">Visites</th><th className="num">Pages</th>
+            <th>Visiteur</th><th>Appareil</th><th>Ville</th><th className="num">Visites</th><th className="num">Pages</th>
             <th className="num">Pages clés</th><th>Comment le joindre</th><th>Arrivé par</th><th>Dernière visite</th><th>IP</th>
           </tr>
         </thead>
         <tbody>
           {rows === null && <tr><td colSpan={9} className="empty">Chargement…</td></tr>}
-          {rows !== null && !list.length && <tr><td colSpan={9} className="empty">Aucun visiteur.</td></tr>}
+          {rows !== null && !list.length && <tr><td colSpan={10} className="empty">Aucun visiteur.</td></tr>}
           {list.map((v) => (
             <tr key={v.key} className={selected === v.companyId ? "sel" : ""} onClick={() => onSelect(v.companyId)}>
               <td>
@@ -262,6 +273,9 @@ function Visitors({ selected, onSelect }: { selected: string | null; onSelect: (
                   {!v.isIsp && v.status !== "nouveau" && <> · {statusLabel(v.status)}</>}
                   {!v.cookie && " · sans cookie"}
                 </div>
+              </td>
+              <td className="small" style={{ whiteSpace: "nowrap" }}>
+                {v.device === "mobile" ? "📱 Mobile" : v.device === "tablette" ? "📱 Tablette" : v.device === "ordinateur" ? "💻 Ordinateur" : <span className="muted">–</span>}
               </td>
               <td>{v.city ?? "–"}</td>
               <td className="num">{v.sessions}</td>
@@ -288,7 +302,8 @@ function Reach({ v, onNamed }: { v: VisitorRow; onNamed: () => void }) {
   if (v.isIsp) {
     return (
       <span className="muted">
-        Pas encore identifiable{v.keyPageviews ? " — intéressé (pages clés)" : ""}.
+        {v.device === "mobile" ? "Sur téléphone : très difficile à identifier (4G)" : "Pas encore identifiable"}
+        {v.keyPageviews ? " — intéressé (pages clés)" : ""}.
         {v.ip && <NameIp ip={v.ip} onNamed={onNamed} />}
       </span>
     );

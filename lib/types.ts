@@ -20,6 +20,8 @@ export interface IpIdentity {
 }
 
 /** Visite envoyée par le tag. */
+export type Device = "mobile" | "tablette" | "ordinateur";
+
 export interface Hit {
   url: string;
   path: string;
@@ -29,6 +31,7 @@ export interface Hit {
   sessionId: string | null; // seulement si consentement
   hubspotutk: string | null; // seulement si consentement
   ip: string | null; // effacée au bout de 30 jours (IP_RETENTION_DAYS)
+  device: Device | null;
   utmSource: string | null;
   utmMedium: string | null;
   utmCampaign: string | null;
@@ -86,6 +89,7 @@ export interface PageviewRow {
   utmCampaign: string | null;
   hubspotutk: string | null;
   ip?: string | null;
+  device?: Device | null;
   ts: string;
 }
 
@@ -172,6 +176,7 @@ export interface VisitorRow {
   source: string | null; // campagne, source ou site d'où il vient
   lastPath: string;
   ip: string | null;
+  device: Device | null;
   cookie: boolean;
 }
 
@@ -183,6 +188,6 @@ export interface IpHint {
 }
 
 export interface VisitRaw {
-  companyId: string; visitorId: string | null; sessionId: string | null; ip: string | null;
+  companyId: string; visitorId: string | null; sessionId: string | null; ip: string | null; device?: Device | null;
   path: string; url: string; referrer: string; utmSource: string | null; utmCampaign: string | null; ts: string;
 }

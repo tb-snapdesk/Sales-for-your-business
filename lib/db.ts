@@ -99,6 +99,7 @@ export function buildVisitors(
       keyPageviews: list.filter((p) => re.test(p.path)).length,
       source: source ? source.replace(/^[0-9a-f]{20,}\.safeframe\.googlesyndication\.com$/, "Google Display") : null,
       lastPath: last.path, ip: [...list].reverse().find((p) => p.ip)?.ip ?? null, cookie: !!last.visitorId,
+      device: [...list].reverse().find((p) => p.device)?.device ?? null,
     });
   }
   return out.sort((a, b) => b.lastSeen.localeCompare(a.lastSeen)).slice(0, 500);
@@ -204,6 +205,7 @@ const SCHEMA = [
   `alter table companies add column if not exists hs_lifecycle text`,
   `alter table companies add column if not exists dirigeant text`,
   `alter table companies add column if not exists enriched_at timestamptz`,
+  `alter table pageviews add column if not exists device text`,
   `create table if not exists ip_names (
     ip text primary key,
     company_id text not null,
@@ -290,10 +292,10 @@ function pgStore(url: string): Store {
         [idt.key, idt.name, idt.domain, idt.network, hit.country ?? idt.country, hit.city, idt.isIsp, hit.ts],
       );
       await sql.query(
-        `insert into pageviews (company_id, visitor_id, session_id, url, path, title, referrer, utm_source, utm_medium, utm_campaign, hubspotutk, ip, ts)
-         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+        `insert into pageviews (company_id, visitor_id, session_id, url, path, title, referrer, utm_source, utm_medium, utm_campaign, hubspotutk, ip, ts, device)
+         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
         [idt.key, hit.visitorId, hit.sessionId, hit.url, hit.path, hit.title, hit.referrer,
-         hit.utmSource, hit.utmMedium, hit.utmCampaign, hit.hubspotutk, hit.ip, hit.ts],
+         hit.utmSource, hit.utmMedium, hit.utmCampaign, hit.hubspotutk, hit.ip, hit.ts, hit.device],
       );
       // Effacement des IP trop anciennes (une fois de temps en temps suffit).
       if (Math.random() < 0.05) {
@@ -303,7 +305,7 @@ function pgStore(url: string): Store {
     async listVisitors(since) {
       await migrate();
       const [rows, comps, ppl, ips] = await Promise.all([
-        sql.query(`select company_id, visitor_id, session_id, ip, path, url, referrer, utm_source, utm_campaign, ts
+        sql.query(`select company_id, visitor_id, session_id, ip, device, path, url, referrer, utm_source, utm_campaign, ts
                    from pageviews where ts > coalesce($1::timestamptz, now() - interval '90 days') order by ts desc limit 20000`,
                   [since ? since.toISOString() : null]),
         sql.query(`select id, name, is_isp, city, domain, status, hubspot_id, hs_owner, hs_lifecycle, headcount, dirigeant from companies`),
@@ -311,7 +313,7 @@ function pgStore(url: string): Store {
         sql.query(`select ip, person, source, manual from ip_names where not shared`),
       ]);
       const raw: VisitRaw[] = rows.map((r) => ({
-        companyId: r.company_id, visitorId: r.visitor_id, sessionId: r.session_id, ip: r.ip, path: r.path, url: r.url,
+        companyId: r.company_id, visitorId: r.visitor_id, sessionId: r.session_id, ip: r.ip, device: r.device, path: r.path, url: r.url,
         referrer: r.referrer, utmSource: r.utm_source, utmCampaign: r.utm_campaign, ts: new Date(r.ts).toISOString(),
       }));
       const people = new Map<string, VisitorRow["people"]>();
@@ -608,7 +610,7 @@ function memoryStore(): Store {
       pvs.push({
         id: String(pvs.length + 1), companyId: idt.key, sessionId: hit.sessionId, url: hit.url, path: hit.path,
         title: hit.title, referrer: hit.referrer, visitorId: hit.visitorId, utmSource: hit.utmSource,
-        utmCampaign: hit.utmCampaign, hubspotutk: hit.hubspotutk, ip: hit.ip, ts,
+        utmCampaign: hit.utmCampaign, hubspotutk: hit.hubspotutk, ip: hit.ip, device: hit.device, ts,
       });
     },
     async claimDigest(day) {

@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server";
 import { after } from "next/server";
 import { getStore, SHARED_IP_NETWORK } from "@/lib/db";
-import { identifyIp, isBot, normalizeKey } from "@/lib/enrich";
+import { deviceOf, identifyIp, isBot, normalizeKey } from "@/lib/enrich";
 import { enrich, WEBMAIL } from "@/lib/identify";
 import { hubspot } from "@/lib/hubspot-server";
 import type { IpIdentity } from "@/lib/types";
@@ -64,6 +64,7 @@ export async function POST(req: NextRequest) {
     sessionId: opt(body.sid, 64),
     hubspotutk: opt(body.hutk, 64),
     ip: ip || null,
+    device: deviceOf(req.headers.get("user-agent")),
     utmSource: url.searchParams.get("utm_source"),
     utmMedium: url.searchParams.get("utm_medium"),
     utmCampaign: url.searchParams.get("utm_campaign"),
