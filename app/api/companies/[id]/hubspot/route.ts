@@ -1,13 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getStore } from "@/lib/db";
-import { STATUSES } from "@/lib/types";
-import { hubspot, hubspotErrorMessage, pushRadar } from "@/lib/sync";
+import { hubspot, hubspotErrorMessage } from "@/lib/hubspot-server";
 
 export const dynamic = "force-dynamic";
 
 type Ctx = { params: Promise<{ id: string }> };
 
-/** État HubSpot d'une entreprise du Radar : liée (avec contacts) ou candidats possibles. */
+/** Ce que HubSpot sait de cette entreprise (lecture seule) : fiche liée avec ses contacts, ou fiches candidates. */
 export async function GET(_req: NextRequest, ctx: Ctx) {
   const { id } = await ctx.params;
   const hs = hubspot();
@@ -27,7 +26,7 @@ export async function GET(_req: NextRequest, ctx: Ctx) {
         const contacts = await hs.companyContacts(linked.id);
         return NextResponse.json({ state: "linked", mode: hs.mode, company: linked, contacts, visitors });
       }
-      // Entreprise supprimée dans HubSpot : on oublie le lien
+      // Fiche supprimée dans HubSpot : on oublie le lien (dans le Radar uniquement)
       await getStore().updateCompany(id, { hubspotId: null });
     }
     const candidates = await hs.searchCompanies(company.domain, company.name);
@@ -37,51 +36,30 @@ export async function GET(_req: NextRequest, ctx: Ctx) {
   }
 }
 
-/** Actions : créer l'entreprise dans HubSpot, la lier à une fiche existante, ou délier. */
+/**
+ * Lier / délier une fiche HubSpot. Le lien est enregistré uniquement dans le Radar :
+ * rien n'est écrit dans HubSpot.
+ */
 export async function POST(req: NextRequest, ctx: Ctx) {
   const { id } = await ctx.params;
   const hs = hubspot();
   if (!hs) return NextResponse.json({ error: "HubSpot n'est pas configuré (HUBSPOT_TOKEN)." }, { status: 400 });
   const store = getStore();
-  const data = await store.getCompany(id);
-  if (!data) return NextResponse.json({ error: "introuvable" }, { status: 404 });
+  if (!(await store.getCompany(id))) return NextResponse.json({ error: "introuvable" }, { status: 404 });
   const body = (await req.json().catch(() => ({}))) as { action?: string; hubspotId?: string };
-  const c = data.company;
 
   try {
     if (body.action === "unlink") {
       await store.updateCompany(id, { hubspotId: null });
       return NextResponse.json({ ok: true });
     }
-
-    let hubspotId: string;
-    let created = false;
     if (body.action === "link" && body.hubspotId) {
       const target = await hs.getCompany(body.hubspotId);
-      if (!target) return NextResponse.json({ error: "Entreprise HubSpot introuvable." }, { status: 404 });
-      hubspotId = target.id;
-    } else if (body.action === "create") {
-      // Pas de doublon : si le domaine existe déjà dans HubSpot, on lie au lieu de créer.
-      const existing = c.domain ? (await hs.searchCompanies(c.domain, "")).find((x) => x.domain === c.domain) : undefined;
-      if (existing) {
-        hubspotId = existing.id;
-      } else {
-        hubspotId = (await hs.createCompany({ name: c.name, domain: c.domain, city: c.city, country: c.country })).id;
-        created = true;
-      }
-    } else {
-      return NextResponse.json({ error: "action inconnue" }, { status: 400 });
+      if (!target) return NextResponse.json({ error: "Fiche HubSpot introuvable." }, { status: 404 });
+      await store.updateCompany(id, { hubspotId: target.id });
+      return NextResponse.json({ ok: true });
     }
-
-    const updated = (await store.updateCompany(id, { hubspotId }))!;
-    await pushRadar(updated, req);
-    const label = STATUSES.find((s) => s.id === updated.status)?.label;
-    await hs.addNote(
-      hubspotId,
-      `<p><strong>Radar prospects</strong> : ${created ? "entreprise créée" : "fiche liée"} depuis le Radar.</p>` +
-        `<p>Score ${updated.score}/100 · ${updated.sessions} visite(s) · ${updated.pageviews} page(s) vue(s) · statut « ${label} ».</p>`,
-    );
-    return NextResponse.json({ ok: true, created, hubspotId });
+    return NextResponse.json({ error: "action inconnue" }, { status: 400 });
   } catch (e) {
     return NextResponse.json({ error: hubspotErrorMessage(e) }, { status: 502 });
   }

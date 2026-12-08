@@ -118,3 +118,4 @@ input, select, textarea { font: inherit; padding: 7px 9px; border: 1px solid var
 .link-btn { color: var(--muted); font-size: 12px; }
 .visitors { background: #f3f6ff; border-radius: 9px; padding: 8px 12px; margin-bottom: 10px; }
 .visitors .contacts li:first-child { border-top: none; }
+.hs .ro { text-transform: none; letter-spacing: 0; font-weight: 400; }
