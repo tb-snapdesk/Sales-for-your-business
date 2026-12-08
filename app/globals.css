@@ -119,3 +119,22 @@ input, select, textarea { font: inherit; padding: 7px 9px; border: 1px solid var
 .visitors { background: #f3f6ff; border-radius: 9px; padding: 8px 12px; margin-bottom: 10px; }
 .visitors .contacts li:first-child { border-top: none; }
 .hs .ro { text-transform: none; letter-spacing: 0; font-weight: 400; }
+
+/* Page installation */
+.install { max-width: 900px; }
+.install .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 18px 20px; margin-bottom: 14px; }
+.install h2 { font-size: 16px; margin-bottom: 6px; }
+.install h3 { margin-top: 18px; }
+.install .muted { margin-bottom: 8px; }
+.back, .nav-link { color: var(--accent); text-decoration: none; font-weight: 500; }
+.copy { display: flex; gap: 8px; align-items: stretch; margin: 6px 0; }
+.copy code { flex: 1; background: #0f172a; color: #e2e8f0; border-radius: 7px; padding: 10px 12px; font-size: 12.5px; overflow-x: auto; white-space: nowrap; }
+.copy button { border: 1px solid var(--line); background: #fff; border-radius: 7px; padding: 0 14px; font: inherit; cursor: pointer; white-space: nowrap; }
+.status-box { display: flex; gap: 12px; align-items: flex-start; border-radius: 10px; padding: 14px 16px; margin-bottom: 14px; border: 1px solid var(--line); background: var(--card); }
+.status-box.ok { border-color: #bbf7d0; background: #f0fdf4; }
+.status-box.wait { border-color: #fde68a; background: #fffbeb; }
+.status-dot { width: 10px; height: 10px; border-radius: 50%; margin-top: 5px; background: #d97706; flex-shrink: 0; }
+.status-box.ok .status-dot { background: #16a34a; }
+.steps { padding-left: 18px; }
+.steps li { margin: 4px 0; }
+.top-right { display: flex; gap: 14px; align-items: center; }

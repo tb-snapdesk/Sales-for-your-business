@@ -77,15 +77,26 @@ npm run dev
 
 ### Installer le tag sur le site
 
-Coller dans le `<head>` de toutes les pages (ou via Google Tag Manager, ou dans
-*HubSpot → Paramètres → Site web → Pages → HTML d'en-tête* si le site est sur HubSpot) :
+La page **/installation** du Radar donne les codes prêts à copier, avec la bonne adresse, et indique
+si des visites arrivent (« Dernière visite reçue »).
 
-```html
-<script async src="https://VOTRE-PROJET.vercel.app/tag.js"></script>
-```
+![Installation](docs/apercu-installation.png)
 
-Si le site n'utilise pas le bandeau cookies HubSpot, ajouter `data-consent="manual"` et appeler
-`radar('consent', true)` quand le visiteur accepte les cookies.
+- **Option A, un seul script.** Pour un site avec le bandeau cookies HubSpot : le tag lit lui-même le choix du visiteur.
+  ```html
+  <script async src="https://VOTRE-RADAR/tag.js"></script>
+  ```
+- **Option B, deux scripts, comme GetQuanty.** Pour Google Tag Manager ou un autre bandeau :
+  ```html
+  <!-- 1. Toutes les pages, AVANT acceptation des cookies (aucun cookie) -->
+  <script async src="https://VOTRE-RADAR/tag.js?notrack=1"></script>
+  <!-- 2. Toutes les pages, APRÈS acceptation des cookies -->
+  <script async src="https://VOTRE-RADAR/tag.js?consent=1"></script>
+  ```
+  Si les deux se chargent sur la même page, la visite n'est comptée qu'une fois, avec l'identifiant visiteur.
+
+Les visites dont l'IP ne peut pas être identifiée sont enregistrées sous « Non identifié », masqué comme
+les FAI. Les robots (dont les navigateurs automatisés) sont écartés.
 
 ## Étape 2 : HubSpot en lecture seule
 

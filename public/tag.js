@@ -1,10 +1,20 @@
 /*!
  * Radar prospects – tag de suivi des visites
  *
- * À coller dans le <head> de chaque page du site :
- *   <script async src="https://VOTRE-PROJET.vercel.app/tag.js"></script>
+ * DEUX FAÇONS DE L'INSTALLER (la page /installation du Radar donne les codes prêts à copier)
  *
- * Options (attributs du <script>) :
+ * A. Un seul script, si le site utilise le bandeau cookies HubSpot :
+ *      <script async src="https://RADAR/tag.js"></script>
+ *    Le tag lit lui-même le choix du visiteur dans le bandeau HubSpot.
+ *
+ * B. Deux scripts, comme GetQuanty (idéal avec Google Tag Manager ou un autre bandeau) :
+ *      1. Sur toutes les pages, AVANT acceptation des cookies :
+ *         <script async src="https://RADAR/tag.js?notrack=1"></script>
+ *      2. Sur toutes les pages, APRÈS acceptation des cookies :
+ *         <script async src="https://RADAR/tag.js?consent=1"></script>
+ *    Si les deux se chargent sur la même page, la visite n'est comptée qu'une fois.
+ *
+ * Options avancées (attributs du <script>) :
  *   data-endpoint="https://…/api/collect"  URL de collecte (par défaut : même domaine que tag.js)
  *   data-consent="hubspot" | "manual" | "none"
  *       hubspot (défaut) : lit le consentement du bandeau cookies HubSpot
@@ -20,13 +30,27 @@
  */
 (function (w, d) {
   "use strict";
-  if (w.__radarLoaded) return;
+  var script = d.currentScript;
+  var src = (script && script.src) || "";
+  var query = src.indexOf("?") > -1 ? src.split("?")[1] : "";
+  function param(name) {
+    var m = query.match(new RegExp("(?:^|&)" + name + "=([^&]*)"));
+    return m ? decodeURIComponent(m[1]) : null;
+  }
+  var consentScript = param("consent") === "1"; // script B2 : chargé après acceptation des cookies
+  var notrackScript = param("notrack") === "1"; // script B1 : chargé avant acceptation
+
+  // Déjà chargé sur la page (ex. les deux scripts B) : le 2e ne fait que transmettre le consentement.
+  if (w.__radarLoaded) {
+    if (consentScript && w.radar) w.radar("consent", true);
+    return;
+  }
   w.__radarLoaded = true;
 
-  var script = d.currentScript;
-  var base = script && script.src ? script.src.replace(/\/tag\.js.*$/, "") : "";
+  var base = src.replace(/\/tag\.js.*$/, "");
   var endpoint = (script && script.getAttribute("data-endpoint")) || base + "/api/collect";
-  var consentMode = (script && script.getAttribute("data-consent")) || "hubspot";
+  var consentMode = (script && script.getAttribute("data-consent")) ||
+    (consentScript || notrackScript ? "manual" : "hubspot");
   var debugIp = script && script.getAttribute("data-debug-ip"); // test local uniquement
 
   var consent = false;
@@ -109,7 +133,9 @@
       decide(c && (c.allowed || (c.categories && c.categories.analytics)));
     }]);
   }
-  // Si personne ne répond (pas de bandeau, bandeau ignoré), on envoie sans cookie après 2 s.
+  if (consentScript) decide(true);
+  // Si personne ne répond (pas de bandeau, bandeau ignoré, script "consent" absent),
+  // on envoie sans cookie après 2 s.
   if (!decided) setTimeout(function () { if (!decided) decide(false); }, 2000);
 
   // Sites "single page" : suivre les changements d'URL

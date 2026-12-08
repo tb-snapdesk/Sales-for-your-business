@@ -14,6 +14,8 @@ export interface Store {
   listCompanies(opts: { includeIsp: boolean }): Promise<CompanyRow[]>;
   getCompany(id: string): Promise<{ company: CompanyRow; pageviews: PageviewRow[] } | null>;
   updateCompany(id: string, patch: CompanyPatch): Promise<CompanyRow | null>;
+  /** Pour vérifier l'installation du tag : dernière visite reçue et volume du jour (FAI compris). */
+  stats(): Promise<{ lastHit: string | null; hitsToday: number; hitsWeek: number }>;
 }
 
 const VALID_STATUS = new Set<string>(STATUSES.map((s) => s.id));
@@ -151,6 +153,19 @@ function pgStore(url: string): Store {
       }
       return (await this.getCompany(id))?.company ?? null;
     },
+    async stats() {
+      await migrate();
+      const [r] = await sql.query(
+        `select (select max(ts) from pageviews) as last_hit,
+           count(*) filter (where ts >= date_trunc('day', now())) as today,
+           count(*) filter (where ts >= now() - interval '7 days') as week
+         from pageviews where ts >= now() - interval '7 days'`);
+      return {
+        lastHit: r?.last_hit ? new Date(r.last_hit).toISOString() : null,
+        hitsToday: Number(r?.today ?? 0),
+        hitsWeek: Number(r?.week ?? 0),
+      };
+    },
   };
 }
 
@@ -220,6 +235,16 @@ function memoryStore(): Store {
       if (!c) return null;
       Object.assign(c, patch);
       return build(c);
+    },
+    async stats() {
+      const today = new Date(); today.setHours(0, 0, 0, 0);
+      const week = Date.now() - 7 * 86_400_000;
+      const last = pvs.reduce<string | null>((m, p) => (!m || p.ts > m ? p.ts : m), null);
+      return {
+        lastHit: last,
+        hitsToday: pvs.filter((p) => new Date(p.ts) >= today).length,
+        hitsWeek: pvs.filter((p) => new Date(p.ts).getTime() >= week).length,
+      };
     },
   };
 }

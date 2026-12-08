@@ -80,11 +80,14 @@ export default function Dashboard({ hubspotPortalId }: { hubspotPortalId: string
           <h1>Radar prospects</h1>
           <p className="muted">Entreprises qui visitent le site, à qualifier et contacter</p>
         </div>
-        {mode === "demo" && (
-          <span className="pill pill-warn" title="Aucune base configurée : données fictives en mémoire">
-            Mode démo
-          </span>
-        )}
+        <div className="top-right">
+          <a href="/installation" className="nav-link">Installer le tag</a>
+          {mode === "demo" && (
+            <span className="pill pill-warn" title="Aucune base configurée : données fictives en mémoire">
+              Mode démo
+            </span>
+          )}
+        </div>
       </header>
 
       <section className="kpis">
