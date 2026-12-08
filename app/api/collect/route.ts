@@ -70,8 +70,12 @@ export async function POST(req: NextRequest) {
 
   // On répond tout de suite au navigateur ; l'identification se fait après la réponse.
   after(async () => {
-    const identity = await identifyIp(ip);
-    if (!identity) return;
+    // IP impossible à identifier (registre injoignable, IP privée…) : la visite est quand même
+    // enregistrée, sous "Non identifié" (masqué comme les FAI), pour que le suivi de l'installation reste juste.
+    const identity = (await identifyIp(ip)) ?? {
+      key: "non-identifie", name: "Non identifié", domain: null, network: null,
+      country: null, isIsp: true, source: "aucune",
+    };
     await getStore().recordHit(identity, hit);
   });
 
