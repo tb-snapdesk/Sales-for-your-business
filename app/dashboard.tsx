@@ -33,7 +33,7 @@ export default function Dashboard({ hubspotPortalId }: { hubspotPortalId: string
   const [filter, setFilter] = useState<Status | "all" | "relances">("all");
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
-  const [view, setView] = useState<"entreprises" | "visiteurs">("entreprises");
+  const [view, setView] = useState<"entreprises" | "visiteurs">("visiteurs");
 
   // Lien direct vers une fiche (utilisé par le champ "Radar - Fiche" dans HubSpot)
   useEffect(() => {
@@ -158,7 +158,7 @@ export default function Dashboard({ hubspotPortalId }: { hubspotPortalId: string
             </tr>
           </thead>
           <tbody>
-            {loading && <tr><td colSpan={9} className="empty">Chargement…</td></tr>}
+            {loading && <tr><td colSpan={10} className="empty">Chargement…</td></tr>}
             {!loading && !visible.length && (
               <tr><td colSpan={9} className="empty">Aucune entreprise pour l&apos;instant. Installez le tag sur le site pour commencer.</td></tr>
             )}
@@ -207,40 +207,56 @@ function Visitors({ selected, onSelect }: { selected: string | null; onSelect: (
   const [rows, setRows] = useState<VisitorRow[] | null>(null);
   const [onlyKnown, setOnlyKnown] = useState(false);
   const [onlyBack, setOnlyBack] = useState(false);
+  const [onlyDesktop, setOnlyDesktop] = useState(false);
 
+  const load = useCallback(
+    () => fetch("/api/visitors", { cache: "no-store" }).then((r) => r.json()).then((d) => setRows(d.visitors ?? [])),
+    [],
+  );
   useEffect(() => {
-    const load = () => fetch("/api/visitors", { cache: "no-store" }).then((r) => r.json()).then((d) => setRows(d.visitors ?? []));
     load();
     const t = setInterval(load, 30000);
     return () => clearInterval(t);
-  }, []);
+  }, [load]);
 
   const list = (rows ?? [])
     .filter((v) => !onlyKnown || !v.isIsp)
-    .filter((v) => !onlyBack || v.sessions > 1);
+    .filter((v) => !onlyBack || v.sessions > 1)
+    .filter((v) => !onlyDesktop || v.device !== "mobile");
+  const anon = (rows ?? []).filter((v) => v.isIsp);
+  const anonMobile = anon.filter((v) => v.device === "mobile").length;
 
   return (
     <div>
       <section className="toolbar">
         <p className="muted small">
-          Chaque ligne est un navigateur (cookie accepté) ou une adresse IP. « Anonyme » : personne ni entreprise connue pour l&apos;instant ;
-          dès qu&apos;il remplit un formulaire ou clique dans un e-mail HubSpot, ses visites passent sous son nom.
+          Tous les visiteurs du site, connus de HubSpot ou non. Chaque ligne est un navigateur (cookie accepté) ou une adresse IP.
+          « Anonyme » : connexion depuis une box ou la 4G, entreprise impossible à déduire de l&apos;adresse IP ; dès qu&apos;il remplit
+          un formulaire HubSpot, clique dans un e-mail HubSpot ou Mailjet, ou qu&apos;un collègue est reconnu depuis la même box,
+          ses visites passent sous son nom. Vous pouvez aussi nommer une IP à la main.
         </p>
         <div className="toolbar-right">
           <label className="check"><input type="checkbox" checked={onlyKnown} onChange={(e) => setOnlyKnown(e.target.checked)} /> Seulement les identifiés</label>
           <label className="check"><input type="checkbox" checked={onlyBack} onChange={(e) => setOnlyBack(e.target.checked)} /> Revenus plusieurs fois</label>
+          <label className="check"><input type="checkbox" checked={onlyDesktop} onChange={(e) => setOnlyDesktop(e.target.checked)} /> Sans les téléphones</label>
         </div>
       </section>
+      {anon.length > 0 && (
+        <p className="small" style={{ margin: "0 0 10px" }}>
+          Anonymes : <b>{anon.length - anonMobile}</b> sur ordinateur ou tablette (identifiables : entreprise derrière la box du bureau),{" "}
+          <b>{anonMobile}</b> sur téléphone (en 4G, quasi impossibles à identifier).
+        </p>
+      )}
       <table className="table">
         <thead>
           <tr>
-            <th>Visiteur</th><th>Ville</th><th className="num">Visites</th><th className="num">Pages</th>
-            <th className="num">Pages clés</th><th>Arrivé par</th><th>Dernière visite</th><th>IP</th>
+            <th>Visiteur</th><th>Appareil</th><th>Ville</th><th className="num">Visites</th><th className="num">Pages</th>
+            <th className="num">Pages clés</th><th>Comment le joindre</th><th>Arrivé par</th><th>Dernière visite</th><th>IP</th>
           </tr>
         </thead>
         <tbody>
-          {rows === null && <tr><td colSpan={8} className="empty">Chargement…</td></tr>}
-          {rows !== null && !list.length && <tr><td colSpan={8} className="empty">Aucun visiteur.</td></tr>}
+          {rows === null && <tr><td colSpan={9} className="empty">Chargement…</td></tr>}
+          {rows !== null && !list.length && <tr><td colSpan={10} className="empty">Aucun visiteur.</td></tr>}
           {list.map((v) => (
             <tr key={v.key} className={selected === v.companyId ? "sel" : ""} onClick={() => onSelect(v.companyId)}>
               <td>
@@ -249,15 +265,23 @@ function Visitors({ selected, onSelect }: { selected: string | null; onSelect: (
                 ) : (
                   <div className="visitor-name">{v.companyName}</div>
                 )}
+                {v.ipHint?.person && !v.isIsp && (
+                  <div className="small">probablement <b>{v.ipHint.person}</b> <span className="muted">({v.ipHint.source})</span></div>
+                )}
                 <div className="muted small">
-                  {v.isIsp ? `via ${v.companyName}` : v.people.length ? `contact${v.people.length > 1 ? "s" : ""} : ${v.people.slice(0, 2).join(", ")}` : "entreprise identifiée"}
+                  {v.isIsp ? `via ${v.companyName}` : [v.headcount, v.domain].filter(Boolean).join(" · ") || "entreprise identifiée"}
+                  {!v.isIsp && v.status !== "nouveau" && <> · {statusLabel(v.status)}</>}
                   {!v.cookie && " · sans cookie"}
                 </div>
+              </td>
+              <td className="small" style={{ whiteSpace: "nowrap" }}>
+                {v.device === "mobile" ? "📱 Mobile" : v.device === "tablette" ? "📱 Tablette" : v.device === "ordinateur" ? "💻 Ordinateur" : <span className="muted">–</span>}
               </td>
               <td>{v.city ?? "–"}</td>
               <td className="num">{v.sessions}</td>
               <td className="num">{v.pageviews}</td>
               <td className="num">{v.keyPageviews || "–"}</td>
+              <td className="small reach" onClick={(e) => (e.target as HTMLElement).closest("a, button, form") && e.stopPropagation()}><Reach v={v} onNamed={load} /></td>
               <td className="small">{v.source ?? <span className="muted">direct</span>}</td>
               <td title={fmt(v.lastSeen)}>{timeAgo(v.lastSeen)}<div className="muted small">{v.lastPath}</div></td>
               <td className="small muted">{v.ip ?? "–"}</td>
@@ -266,6 +290,87 @@ function Visitors({ selected, onSelect }: { selected: string | null; onSelect: (
         </tbody>
       </table>
     </div>
+  );
+}
+
+/** Indication concrète pour joindre ce visiteur, de la plus directe à la plus indirecte. */
+function Reach({ v, onNamed }: { v: VisitorRow; onNamed: () => void }) {
+  const hs = v.hubspotId ? (
+    <div><span className="pill pill-hs" style={{ marginLeft: 0 }}>HubSpot</span>{" "}
+      {v.hsOwner ? `suivi par ${v.hsOwner}` : "déjà dans HubSpot"}{v.hsLifecycle ? ` · ${v.hsLifecycle}` : ""}</div>
+  ) : null;
+  if (v.isIsp) {
+    return (
+      <span className="muted">
+        {v.device === "mobile" ? "Sur téléphone : très difficile à identifier (4G)" : "Pas encore identifiable"}
+        {v.keyPageviews ? " — intéressé (pages clés)" : ""}.
+        {v.ip && <NameIp ip={v.ip} onNamed={onNamed} />}
+      </span>
+    );
+  }
+  const p = v.people.find((x) => x.phone || x.email) ?? v.people[0];
+  if (p) {
+    return (
+      <>
+        <div><b>{p.name}</b>{p.jobtitle && <span className="muted"> · {p.jobtitle}</span>}</div>
+        <div>
+          {p.phone && <a href={`tel:${p.phone.replace(/\s/g, "")}`}>{p.phone}</a>}
+          {p.phone && p.email && " · "}
+          {p.email && <a href={`mailto:${p.email}`}>{p.email}</a>}
+          {!p.phone && !p.email && <span className="muted">coordonnées à compléter</span>}
+        </div>
+        {v.people.length > 1 && <div className="muted">+ {v.people.length - 1} autre{v.people.length > 2 ? "s" : ""} contact{v.people.length > 2 ? "s" : ""}</div>}
+        {hs}
+      </>
+    );
+  }
+  const linkedin = `https://www.linkedin.com/search/results/people/?keywords=${encodeURIComponent(
+    `${v.companyName.replace(/\(.*?\)/g, "")} office manager OR DAF OR RH OR CEO`)}`;
+  return (
+    <>
+      {hs}
+      {v.dirigeant && <div>Dirigeant : <b>{v.dirigeant}</b></div>}
+      <div>
+        <a href={linkedin} target="_blank" rel="noreferrer">Trouver le décideur sur LinkedIn</a>
+        {v.domain && <> · <a href={`https://${v.domain.replace(/^www\./, "")}`} target="_blank" rel="noreferrer">site</a></>}
+      </div>
+    </>
+  );
+}
+
+/**
+ * Nommer une IP à la main quand on sait qui c'est (rendez-vous, appel, e-mail envoyé juste avant…) :
+ * toutes les visites de cette IP, passées et futures, passent sous ce nom.
+ */
+function NameIp({ ip, onNamed }: { ip: string; onNamed: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [f, setF] = useState({ company: "", person: "", email: "" });
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  if (!open) return <div><button className="link-btn" onClick={() => setOpen(true)}>Je sais qui c&apos;est → nommer cette IP</button></div>;
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setErr("");
+    const res = await fetch("/api/ips", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ip, ...f }) });
+    const d = await res.json().catch(() => ({}));
+    setBusy(false);
+    if (!res.ok) return setErr(d.error || "Erreur");
+    setOpen(false);
+    onNamed();
+  };
+  return (
+    <form className="name-ip" onSubmit={save}>
+      <input placeholder="Entreprise" value={f.company} onChange={(e) => setF({ ...f, company: e.target.value })} autoFocus />
+      <input placeholder="Prénom Nom (facultatif)" value={f.person} onChange={(e) => setF({ ...f, person: e.target.value })} />
+      <input placeholder="E-mail (facultatif)" type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} />
+      {err && <div className="err">{err}</div>}
+      <div>
+        <button className="primary" disabled={busy || (!f.company.trim() && !f.email.trim())}>{busy ? "…" : "Enregistrer"}</button>{" "}
+        <button type="button" className="ghost" onClick={() => setOpen(false)}>Annuler</button>
+      </div>
+      <div className="muted">IP {ip} : toutes ses visites passées et futures passeront sous ce nom.</div>
+    </form>
   );
 }
 

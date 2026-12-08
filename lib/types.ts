@@ -20,6 +20,8 @@ export interface IpIdentity {
 }
 
 /** Visite envoyée par le tag. */
+export type Device = "mobile" | "tablette" | "ordinateur";
+
 export interface Hit {
   url: string;
   path: string;
@@ -29,6 +31,7 @@ export interface Hit {
   sessionId: string | null; // seulement si consentement
   hubspotutk: string | null; // seulement si consentement
   ip: string | null; // effacée au bout de 30 jours (IP_RETENTION_DAYS)
+  device: Device | null;
   utmSource: string | null;
   utmMedium: string | null;
   utmCampaign: string | null;
@@ -57,6 +60,22 @@ export interface CompanyRow {
   score: number;
   contacts: number; // nombre de contacts enregistrés dans le Radar
   nextFollowUp: string | null; // prochaine relance à faire (date), s'il y en a une
+  // Enrichissement automatique (lecture HubSpot + annuaire public), stocké dans le Radar
+  siren: string | null;
+  headcount: string | null;
+  hsOwner: string | null;
+  hsLifecycle: string | null;
+  dirigeant: string | null; // « Prénom NOM (qualité) » du premier dirigeant déclaré
+  enrichedAt: string | null;
+}
+
+export interface Enrichment {
+  hubspotId?: string | null;
+  hsOwner?: string | null;
+  hsLifecycle?: string | null;
+  siren?: string | null;
+  headcount?: string | null;
+  dirigeant?: string | null;
 }
 
 export interface PageviewRow {
@@ -70,6 +89,7 @@ export interface PageviewRow {
   utmCampaign: string | null;
   hubspotutk: string | null;
   ip?: string | null;
+  device?: Device | null;
   ts: string;
 }
 
@@ -138,7 +158,15 @@ export interface VisitorRow {
   companyId: string;
   companyName: string;
   isIsp: boolean;
-  people: string[]; // contacts du Radar rattachés à l'entreprise (visiteurs reconnus)
+  people: { id: string; name: string; phone: string; email: string; jobtitle: string }[]; // contacts du Radar de l'entreprise
+  ipHint: IpHint | null; // ce que le Radar a appris de cette adresse IP (clic e-mail, nommage manuel…)
+  domain: string | null;
+  status: Status;
+  hubspotId: string | null;
+  hsOwner: string | null;
+  hsLifecycle: string | null;
+  headcount: string | null;
+  dirigeant: string | null;
   city: string | null;
   firstSeen: string;
   lastSeen: string;
@@ -148,11 +176,18 @@ export interface VisitorRow {
   source: string | null; // campagne, source ou site d'où il vient
   lastPath: string;
   ip: string | null;
+  device: Device | null;
   cookie: boolean;
 }
 
 /** Ligne brute utilisée pour construire la liste des visiteurs. */
+export interface IpHint {
+  person: string | null;
+  source: string;
+  manual: boolean;
+}
+
 export interface VisitRaw {
-  companyId: string; visitorId: string | null; sessionId: string | null; ip: string | null;
+  companyId: string; visitorId: string | null; sessionId: string | null; ip: string | null; device?: Device | null;
   path: string; url: string; referrer: string; utmSource: string | null; utmCampaign: string | null; ts: string;
 }

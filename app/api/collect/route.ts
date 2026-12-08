@@ -1,7 +1,8 @@
 import { NextRequest } from "next/server";
 import { after } from "next/server";
-import { getStore } from "@/lib/db";
-import { identifyIp, isBot, normalizeKey } from "@/lib/enrich";
+import { getStore, SHARED_IP_NETWORK } from "@/lib/db";
+import { deviceOf, identifyIp, isBot, normalizeKey } from "@/lib/enrich";
+import { enrich, WEBMAIL } from "@/lib/identify";
 import { hubspot } from "@/lib/hubspot-server";
 import type { IpIdentity } from "@/lib/types";
 import type { HsContact } from "@/lib/hubspot";
@@ -63,6 +64,7 @@ export async function POST(req: NextRequest) {
     sessionId: opt(body.sid, 64),
     hubspotutk: opt(body.hutk, 64),
     ip: ip || null,
+    device: deviceOf(req.headers.get("user-agent")),
     utmSource: url.searchParams.get("utm_source"),
     utmMedium: url.searchParams.get("utm_medium"),
     utmCampaign: url.searchParams.get("utm_campaign"),
@@ -74,9 +76,12 @@ export async function POST(req: NextRequest) {
 
   // On répond tout de suite au navigateur ; l'identification se fait après la réponse.
   after(async () => {
+    const store = getStore();
     // IP impossible à identifier (registre injoignable, IP privée…) : la visite est quand même
     // enregistrée, sous "Non identifié" (masqué comme les FAI), pour que le suivi de l'installation reste juste.
     let identity = await identifyIp(ip);
+    // Box (pro ou perso) hors réseau mobile : son IP peut être apprise / reconnue.
+    const learnable = !!ip && !!identity?.isIsp && !SHARED_IP_NETWORK.test(`${identity.network ?? ""} ${identity.name}`);
     // IP non identifiable (box, 4G, VPN…) mais visiteur déjà contact HubSpot (cookie accepté) :
     // on rattache la visite à l'entreprise de ce contact. HubSpot est seulement lu.
     let known: HsContact | null = null;
@@ -87,19 +92,26 @@ export async function POST(req: NextRequest) {
         known = found.contact;
       }
     }
+    // IP déjà apprise (collègue reconnu, clic dans un e-mail Mailjet, IP nommée à la main).
+    if ((!identity || identity.isIsp) && learnable) identity = (await store.companyForIp(ip)) ?? identity;
     // Navigateur déjà rattaché à une entreprise lors d'une visite précédente : on la garde.
-    if ((!identity || identity.isIsp) && (hit.visitorId || hit.hubspotutk)) {
-      identity = (await getStore().knownCompanyFor(hit.visitorId, hit.hubspotutk)) ?? identity;
+    if ((!identity || identity.isIsp) && (hit.visitorId || hit.hubspotutk || hit.ip)) {
+      // L'IP sert aussi, sauf sur les réseaux mobiles où elle est partagée par des milliers d'abonnés.
+      const fixedIp = learnable ? hit.ip : null;
+      identity = (await store.knownCompanyFor(hit.visitorId, hit.hubspotutk, fixedIp)) ?? identity;
     }
     identity ??= {
       key: "non-identifie", name: "Non identifié", domain: null, network: null,
       country: null, isIsp: true, source: "aucune",
     };
-    const store = getStore();
     await store.recordHit(identity, hit);
     // Visiteur reconnu : ses visites passées restées anonymes (sous un FAI) lui sont rattachées.
-    if (!identity.isIsp && (hit.visitorId || hit.hubspotutk)) {
-      await store.reattribute(identity.key, hit.visitorId, hit.hubspotutk);
+    if (!identity.isIsp) {
+      await store.reattribute(identity.key, hit.visitorId, hit.hubspotutk, hit.ip);
+    }
+    // Personne reconnue par son cookie depuis une box : le Radar retient que cette IP est celle de son entreprise.
+    if (!identity.isIsp && learnable && (known || (identity.source === "historique" && hit.visitorId))) {
+      await store.learnIp(ip, identity.key, known ? "cookie HubSpot" : "navigateur déjà reconnu", known?.name ?? null);
     }
     // Le visiteur reconnu est ajouté aux contacts de la fiche dans le Radar (pas dans HubSpot).
     if (known) {
@@ -112,12 +124,13 @@ export async function POST(req: NextRequest) {
         });
       }
     }
+    // Première visite d'une entreprise identifiée : on récupère de quoi la contacter.
+    if (!identity.isIsp && (await store.needsEnrichment(identity.key))) await enrich(identity);
   });
 
   return new Response(null, { status: 204, headers });
 }
 
-const WEBMAIL = /^(gmail|googlemail|hotmail|outlook|live|msn|yahoo|ymail|icloud|me|mac|aol|proton|protonmail|gmx|orange|wanadoo|free|sfr|neuf|laposte|bbox|numericable|club-internet)\./i;
 const utkCache = new Map<string, { at: number; value: { identity: IpIdentity; contact: HsContact } | null }>();
 
 /**
@@ -150,3 +163,4 @@ async function fromHubSpot(utk: string) {
   utkCache.set(utk, { at: Date.now(), value });
   return value;
 }
+

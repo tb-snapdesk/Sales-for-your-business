@@ -41,6 +41,8 @@ export interface HubSpotApi {
   contactByUtk(utk: string): Promise<HsContact | null>;
   /** Entreprise HubSpot du contact reconnu par son cookie hubspotutk (lecture seule). */
   companyByUtk(utk: string): Promise<HsCompany | null>;
+  /** Contact HubSpot ayant cet e-mail, et son entreprise (lecture seule). */
+  contactByEmail(email: string): Promise<{ contact: HsContact; company: HsCompany | null } | null>;
 }
 
 export class HubSpotError extends Error {
@@ -211,6 +213,34 @@ function liveApi(token: string): HubSpotApi {
       }
     },
 
+    async contactByEmail(email) {
+      const res = await hs<{ results: Obj[] }>(`/crm/v3/objects/contacts/search`, {
+        method: "POST",
+        body: JSON.stringify({
+          filterGroups: [{ filters: [{ propertyName: "email", operator: "EQ", value: email }] }],
+          properties: ["firstname", "lastname", "email", "jobtitle", "phone", "mobilephone"], limit: 1,
+        }),
+      });
+      const o = res.results[0];
+      if (!o) return null;
+      const contact: HsContact = {
+        id: o.id,
+        name: [o.properties.firstname, o.properties.lastname].filter(Boolean).join(" ") || o.properties.email || email,
+        email: o.properties.email || email,
+        jobtitle: o.properties.jobtitle || null,
+        phone: o.properties.phone || o.properties.mobilephone || null,
+        url: contactUrl(o.id),
+      };
+      let company: HsCompany | null = null;
+      try {
+        const assoc = await hs<{ results: { toObjectId: number | string }[] }>(
+          `/crm/v4/objects/contacts/${encodeURIComponent(o.id)}/associations/companies?limit=1`,
+        );
+        if (assoc.results[0]) company = await this.getCompany(String(assoc.results[0].toObjectId));
+      } catch { /* sans entreprise */ }
+      return { contact, company };
+    },
+
     async companyByUtk(utk) {
       const contact = await this.contactByUtk(utk);
       if (!contact) return null;
@@ -267,6 +297,13 @@ function mockApi(): HubSpotApi {
     },
     async companyByUtk(utk) {
       return utk === "demo-utk-claire" ? companies.get("9001")! : null;
+    },
+    async contactByEmail(email) {
+      for (const [id, list] of contacts) {
+        const contact = list.find((c) => c.email?.toLowerCase() === email.toLowerCase());
+        if (contact) return { contact, company: companies.get(id) ?? null };
+      }
+      return null;
     },
   };
 }
