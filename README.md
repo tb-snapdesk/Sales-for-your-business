@@ -130,15 +130,30 @@ Dans la fiche d'une entreprise, le bloc **HubSpot** :
 3. Redéployer. Le bloc HubSpot apparaît dans les fiches. En cas de droit manquant, le message d'erreur
    indique lequel.
 
+## Étape 3 : contacts et suivi des échanges (dans le Radar)
+
+![Contacts et suivi](docs/apercu-contacts.png)
+
+Tout est enregistré **dans la base du Radar**, jamais dans HubSpot.
+
+- **Contacts** : dans chaque fiche entreprise, ajouter, modifier ou supprimer les interlocuteurs (nom, fonction,
+  e-mail, téléphone, LinkedIn, notes). Le bouton **Copier dans le Radar** reprend un contact HubSpot :
+  HubSpot est lu, la copie est enregistrée dans le Radar. Les doublons (même e-mail ou même fiche HubSpot) sont refusés.
+- **Suivi** : noter chaque échange (appel, e-mail, LinkedIn, rendez-vous ou visite, note) avec le contact concerné.
+  Avec une date, l'élément devient une **relance à faire** : on la coche quand elle est faite.
+- **Dans la liste** : colonne « Relance » (orange aujourd'hui, rouge en retard), nombre de contacts sous le nom,
+  et la carte « Relances à faire » filtre les entreprises à relancer.
+
 ## Feuille de route
 
 | Étape | Contenu | Outils |
 |---|---|---|
 | **1. Fait** | Tag, collecte, identification IP gratuite (RDAP), score, tableau de bord avec statuts et notes | Vercel + Neon |
 | **2. Fait** | HubSpot en lecture seule : repérer les entreprises connues, contacts, visiteurs reconnus, lien enregistré dans le Radar | API HubSpot (application privée, lecture) |
-| 3 | Meilleur taux d'identification : brancher une base IP → entreprise payante (IPinfo, Snitcher, Breeze Intelligence de HubSpot…) et enrichir avec le SIREN (API Pappers / INSEE Sirene) | `lib/enrich.ts` |
-| 4 | Alertes : e-mail ou Teams quand une entreprise dépasse un score ou visite la page tarifs | Vercel Cron / Azure Functions |
-| 5 | Intégration au site de l'entreprise (domaine dédié, SSO Microsoft) | Azure (si besoin) |
+| **3. Fait** | Contacts et suivi des échanges / relances, dans le Radar | Neon |
+| 4 | Meilleur taux d'identification : brancher une base IP → entreprise payante (IPinfo, Snitcher, Breeze Intelligence de HubSpot…) et enrichir avec le SIREN (API Pappers / INSEE Sirene) | `lib/enrich.ts` |
+| 5 | Alertes : e-mail ou Teams quand une entreprise dépasse un score ou visite la page tarifs | Vercel Cron / Azure Functions |
+| 6 | Intégration au site de l'entreprise (domaine dédié, SSO Microsoft) | Azure (si besoin) |
 
 ## Structure du code
 

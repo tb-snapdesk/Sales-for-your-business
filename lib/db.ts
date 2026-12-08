@@ -1,7 +1,9 @@
 import { neon } from "@neondatabase/serverless";
 import { computeScore, keyPagesRegex } from "./score";
-import type { CompanyPatch, CompanyRow, Hit, IpIdentity, PageviewRow, Status } from "./types";
-import { STATUSES } from "./types";
+import type {
+  Activity, ActivityInput, ActivityType, CompanyPatch, CompanyRow, Contact, ContactInput, Hit, IpIdentity, PageviewRow, Status,
+} from "./types";
+import { ACTIVITY_TYPES, STATUSES } from "./types";
 
 /**
  * Stockage : Postgres (Neon, gratuit via le Marketplace Vercel) si DATABASE_URL
@@ -16,6 +18,16 @@ export interface Store {
   updateCompany(id: string, patch: CompanyPatch): Promise<CompanyRow | null>;
   /** Pour vérifier l'installation du tag : dernière visite reçue et volume du jour (FAI compris). */
   stats(): Promise<{ lastHit: string | null; hitsToday: number; hitsWeek: number }>;
+
+  // Contacts et suivi (uniquement dans le Radar)
+  listContacts(companyId: string): Promise<Contact[]>;
+  createContact(companyId: string, input: ContactInput & { name: string }): Promise<Contact>;
+  updateContact(id: string, input: ContactInput): Promise<Contact | null>;
+  deleteContact(id: string): Promise<boolean>;
+  listActivities(companyId: string): Promise<Activity[]>;
+  createActivity(companyId: string, input: ActivityInput): Promise<Activity>;
+  updateActivity(id: string, input: { done?: boolean }): Promise<Activity | null>;
+  deleteActivity(id: string): Promise<boolean>;
 }
 
 const VALID_STATUS = new Set<string>(STATUSES.map((s) => s.id));
@@ -28,6 +40,43 @@ export function cleanPatch(body: Record<string, unknown>): CompanyPatch {
   if (body.domain === null || typeof body.domain === "string") p.domain = (body.domain as string | null)?.trim().slice(0, 200) || null;
   if (body.hubspotId === null || typeof body.hubspotId === "string") p.hubspotId = (body.hubspotId as string | null)?.trim().slice(0, 50) || null;
   return p;
+}
+
+const str = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : undefined);
+
+/** Nettoie les champs d'un contact envoyés par le navigateur. */
+export function cleanContact(body: Record<string, unknown>): ContactInput {
+  const c: ContactInput = {};
+  const fields: [keyof ContactInput, number][] = [
+    ["name", 150], ["jobtitle", 150], ["email", 200], ["phone", 50], ["linkedin", 300], ["notes", 3000],
+  ];
+  for (const [k, max] of fields) {
+    const v = str(body[k], max);
+    if (v !== undefined) (c as Record<string, string>)[k] = v;
+  }
+  if (body.hubspotId === null || typeof body.hubspotId === "string") c.hubspotId = str(body.hubspotId, 50) || null;
+  return c;
+}
+
+const VALID_ACTIVITY = new Set<string>(ACTIVITY_TYPES.map((t) => t.id));
+/** Nettoie un échange / une relance. Renvoie null si le contenu est invalide. */
+export function cleanActivity(body: Record<string, unknown>): ActivityInput | null {
+  const type = typeof body.type === "string" && VALID_ACTIVITY.has(body.type) ? (body.type as ActivityType) : null;
+  const text = str(body.body, 5000) ?? "";
+  let dueAt: string | null = null;
+  if (typeof body.dueAt === "string" && body.dueAt) {
+    const d = new Date(body.dueAt);
+    if (Number.isNaN(d.getTime())) return null;
+    dueAt = d.toISOString();
+  }
+  if (!type || (!text && !dueAt)) return null;
+  return {
+    type,
+    body: text,
+    dueAt,
+    contactId: typeof body.contactId === "string" && body.contactId ? body.contactId : null,
+    author: str(body.author, 100) ?? "",
+  };
 }
 
 function sessionKey(sessionId: string | null, ts: string | Date): string {
@@ -71,6 +120,31 @@ const SCHEMA = [
     ts timestamptz not null default now()
   )`,
   `create index if not exists pageviews_company_ts on pageviews (company_id, ts desc)`,
+  `create table if not exists contacts (
+    id bigserial primary key,
+    company_id text not null references companies(id) on delete cascade,
+    name text not null,
+    jobtitle text not null default '',
+    email text not null default '',
+    phone text not null default '',
+    linkedin text not null default '',
+    notes text not null default '',
+    hubspot_id text,
+    created_at timestamptz not null default now()
+  )`,
+  `create index if not exists contacts_company on contacts (company_id)`,
+  `create table if not exists activities (
+    id bigserial primary key,
+    company_id text not null references companies(id) on delete cascade,
+    contact_id bigint references contacts(id) on delete set null,
+    type text not null,
+    body text not null default '',
+    due_at timestamptz,
+    done boolean not null default false,
+    author text not null default '',
+    created_at timestamptz not null default now()
+  )`,
+  `create index if not exists activities_company on activities (company_id, created_at desc)`,
 ];
 
 function pgStore(url: string): Store {
@@ -89,6 +163,8 @@ function pgStore(url: string): Store {
       isIsp: r.is_isp, status: r.status, owner: r.owner, notes: r.notes, hubspotId: r.hubspot_id,
       firstSeen: new Date(r.first_seen).toISOString(), lastSeen: new Date(r.last_seen).toISOString(),
       pageviews: Number(r.pv ?? 0), sessions: Number(r.sessions ?? 0), keyPageviews: Number(r.key_pv ?? 0), score: 0,
+      contacts: Number(r.n_contacts ?? 0),
+      nextFollowUp: r.next_follow_up ? new Date(r.next_follow_up).toISOString() : null,
     };
     c.score = computeScore(c);
     return c;
@@ -97,7 +173,9 @@ function pgStore(url: string): Store {
   const listQuery = (where: string) => `
     select c.*, count(p.id) as pv,
       count(distinct coalesce(p.session_id, to_char(p.ts, 'YYYY-MM-DD'))) as sessions,
-      count(p.id) filter (where p.path ~* $1) as key_pv
+      count(p.id) filter (where p.path ~* $1) as key_pv,
+      (select count(*) from contacts k where k.company_id = c.id) as n_contacts,
+      (select min(a.due_at) from activities a where a.company_id = c.id and not a.done and a.due_at is not null) as next_follow_up
     from companies c left join pageviews p on p.company_id = c.id
     where ${where}
     group by c.id order by c.last_seen desc limit 1000`;
@@ -166,20 +244,109 @@ function pgStore(url: string): Store {
         hitsWeek: Number(r?.week ?? 0),
       };
     },
+
+    async listContacts(companyId) {
+      await migrate();
+      const rows = await sql.query(`select * from contacts where company_id = $1 order by created_at`, [companyId]);
+      return rows.map(toContact);
+    },
+    async createContact(companyId, c) {
+      await migrate();
+      const [r] = await sql.query(
+        `insert into contacts (company_id, name, jobtitle, email, phone, linkedin, notes, hubspot_id)
+         values ($1,$2,$3,$4,$5,$6,$7,$8) returning *`,
+        [companyId, c.name, c.jobtitle ?? "", c.email ?? "", c.phone ?? "", c.linkedin ?? "", c.notes ?? "", c.hubspotId ?? null],
+      );
+      return toContact(r);
+    },
+    async updateContact(id, c) {
+      await migrate();
+      const cols: Record<keyof ContactInput, string> = {
+        name: "name", jobtitle: "jobtitle", email: "email", phone: "phone", linkedin: "linkedin", notes: "notes", hubspotId: "hubspot_id",
+      };
+      const keys = (Object.keys(c) as (keyof ContactInput)[]).filter((k) => !(k === "name" && !c.name));
+      if (keys.length) {
+        await sql.query(`update contacts set ${keys.map((k, i) => `${cols[k]} = $${i + 2}`).join(", ")} where id = $1`,
+          [id, ...keys.map((k) => c[k])]);
+      }
+      const rows = await sql.query(`select * from contacts where id = $1`, [id]);
+      return rows[0] ? toContact(rows[0]) : null;
+    },
+    async deleteContact(id) {
+      await migrate();
+      const rows = await sql.query(`delete from contacts where id = $1 returning id`, [id]);
+      return rows.length > 0;
+    },
+    async listActivities(companyId) {
+      await migrate();
+      const rows = await sql.query(
+        `select a.*, k.name as contact_name from activities a left join contacts k on k.id = a.contact_id
+         where a.company_id = $1 order by coalesce(a.due_at, a.created_at) desc limit 500`, [companyId]);
+      return rows.map(toActivity);
+    },
+    async createActivity(companyId, a) {
+      await migrate();
+      // Le contact doit appartenir à la même entreprise
+      const [r] = await sql.query(
+        `insert into activities (company_id, contact_id, type, body, due_at, author)
+         values ($1, (select id from contacts where id::text = $2 and company_id = $1), $3, $4, $5, $6) returning id`,
+        [companyId, a.contactId ?? "", a.type, a.body, a.dueAt, a.author],
+      );
+      return (await getActivity(String(r.id)))!;
+    },
+    async updateActivity(id, { done }) {
+      await migrate();
+      if (typeof done === "boolean") await sql.query(`update activities set done = $2 where id = $1`, [id, done]);
+      return getActivity(id);
+    },
+    async deleteActivity(id) {
+      await migrate();
+      const rows = await sql.query(`delete from activities where id = $1 returning id`, [id]);
+      return rows.length > 0;
+    },
+  };
+
+  async function getActivity(id: string): Promise<Activity | null> {
+    const rows = await sql.query(
+      `select a.*, k.name as contact_name from activities a left join contacts k on k.id = a.contact_id where a.id = $1`, [id]);
+    return rows[0] ? toActivity(rows[0]) : null;
+  }
+}
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+function toContact(r: any): Contact {
+  return {
+    id: String(r.id), companyId: r.company_id, name: r.name, jobtitle: r.jobtitle, email: r.email, phone: r.phone,
+    linkedin: r.linkedin, notes: r.notes, hubspotId: r.hubspot_id, createdAt: new Date(r.created_at).toISOString(),
   };
 }
+function toActivity(r: any): Activity {
+  return {
+    id: String(r.id), companyId: r.company_id, contactId: r.contact_id ? String(r.contact_id) : null,
+    contactName: r.contact_name ?? null, type: r.type, body: r.body,
+    dueAt: r.due_at ? new Date(r.due_at).toISOString() : null, done: r.done, author: r.author,
+    createdAt: new Date(r.created_at).toISOString(),
+  };
+}
+/* eslint-enable @typescript-eslint/no-explicit-any */
 
 /* ------------------------------------------------------------------ */
 /* Mémoire (démo)                                                      */
 /* ------------------------------------------------------------------ */
 
-interface MemCompany extends Omit<CompanyRow, "pageviews" | "sessions" | "keyPageviews" | "score"> {}
+type MemCompany = Omit<CompanyRow, "pageviews" | "sessions" | "keyPageviews" | "score" | "contacts" | "nextFollowUp">;
 interface MemPv extends PageviewRow { companyId: string; sessionId: string | null }
 
 function memoryStore(): Store {
   const companies = new Map<string, MemCompany>();
   const pvs: MemPv[] = [];
-  seed(companies, pvs);
+  const contacts: Contact[] = [];
+  const activities: Omit<Activity, "contactName">[] = [];
+  let nextId = 1;
+  seed(companies, pvs, contacts, activities);
+  const withName = (a: Omit<Activity, "contactName">): Activity => ({
+    ...a, contactName: contacts.find((c) => c.id === a.contactId)?.name ?? null,
+  });
 
   const build = (c: MemCompany): CompanyRow => {
     const mine = pvs.filter((p) => p.companyId === c.id);
@@ -190,6 +357,11 @@ function memoryStore(): Store {
       sessions: new Set(mine.map((p) => sessionKey(p.sessionId, p.ts))).size,
       keyPageviews: mine.filter((p) => re.test(p.path)).length,
       score: 0,
+      contacts: contacts.filter((k) => k.companyId === c.id).length,
+      nextFollowUp: activities
+        .filter((a) => a.companyId === c.id && !a.done && a.dueAt)
+        .map((a) => a.dueAt!)
+        .sort()[0] ?? null,
     };
     row.score = computeScore(row);
     return row;
@@ -246,11 +418,65 @@ function memoryStore(): Store {
         hitsWeek: pvs.filter((p) => new Date(p.ts).getTime() >= week).length,
       };
     },
+
+    async listContacts(companyId) {
+      return contacts.filter((c) => c.companyId === companyId);
+    },
+    async createContact(companyId, c) {
+      const contact: Contact = {
+        id: `m${nextId++}`, companyId, name: c.name, jobtitle: c.jobtitle ?? "", email: c.email ?? "", phone: c.phone ?? "",
+        linkedin: c.linkedin ?? "", notes: c.notes ?? "", hubspotId: c.hubspotId ?? null, createdAt: new Date().toISOString(),
+      };
+      contacts.push(contact);
+      return contact;
+    },
+    async updateContact(id, c) {
+      const contact = contacts.find((x) => x.id === id);
+      if (!contact) return null;
+      Object.assign(contact, Object.fromEntries(Object.entries(c).filter(([k, v]) => !(k === "name" && !v))));
+      return contact;
+    },
+    async deleteContact(id) {
+      const i = contacts.findIndex((x) => x.id === id);
+      if (i < 0) return false;
+      contacts.splice(i, 1);
+      for (const a of activities) if (a.contactId === id) a.contactId = null;
+      return true;
+    },
+    async listActivities(companyId) {
+      return activities
+        .filter((a) => a.companyId === companyId)
+        .map(withName)
+        .sort((a, b) => (b.dueAt ?? b.createdAt).localeCompare(a.dueAt ?? a.createdAt));
+    },
+    async createActivity(companyId, a) {
+      const contactOk = contacts.some((c) => c.id === a.contactId && c.companyId === companyId);
+      const act = {
+        id: `a${nextId++}`, companyId, contactId: contactOk ? a.contactId : null, type: a.type, body: a.body,
+        dueAt: a.dueAt, done: false, author: a.author, createdAt: new Date().toISOString(),
+      };
+      activities.push(act);
+      return withName(act);
+    },
+    async updateActivity(id, { done }) {
+      const a = activities.find((x) => x.id === id);
+      if (!a) return null;
+      if (typeof done === "boolean") a.done = done;
+      return withName(a);
+    },
+    async deleteActivity(id) {
+      const i = activities.findIndex((x) => x.id === id);
+      if (i < 0) return false;
+      activities.splice(i, 1);
+      return true;
+    },
   };
 }
 
 /** Données fictives pour la démo. */
-function seed(companies: Map<string, MemCompany>, pvs: MemPv[]) {
+function seed(
+  companies: Map<string, MemCompany>, pvs: MemPv[], contacts: Contact[], activities: Omit<Activity, "contactName">[],
+) {
   const now = Date.now();
   const h = 3_600_000;
   const data: [string, string, string | null, string, boolean, Status, [string, string, number, string][]][] = [
@@ -274,7 +500,7 @@ function seed(companies: Map<string, MemCompany>, pvs: MemPv[]) {
       ["/blog/amenagement-bureaux", "Aménager ses bureaux", 10, "i"]]],
   ];
   for (const [name, network, domain, city, isIsp, status, views] of data) {
-    const id = name.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+    const id = name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-");
     const times = views.map((v) => new Date(now - v[2] * h).toISOString()).sort();
     companies.set(id, {
       id, name, domain, network, country: "FR", city, isIsp, status,
@@ -291,6 +517,20 @@ function seed(companies: Map<string, MemCompany>, pvs: MemPv[]) {
       });
     }
   }
+  const day = 24 * h;
+  contacts.push({
+    id: "d1", companyId: "meridia-software", name: "Claire Martin", jobtitle: "Office manager",
+    email: "claire.martin@meridia.example", phone: "01 23 45 67 89", linkedin: "", notes: "Décide avec le DAF.",
+    hubspotId: "501", createdAt: new Date(now - 5 * day).toISOString(),
+  });
+  activities.push(
+    { id: "da1", companyId: "meridia-software", contactId: "d1", type: "appel", body: "Premier appel : 15-20 postes, Paris 2e ou 9e, arrivée en mars.",
+      dueAt: null, done: false, author: "Thomas", createdAt: new Date(now - 2 * day).toISOString() },
+    { id: "da2", companyId: "meridia-software", contactId: "d1", type: "rdv", body: "Visite de l'espace Paris 2",
+      dueAt: new Date(now + 2 * day).toISOString(), done: false, author: "Thomas", createdAt: new Date(now - 2 * day).toISOString() },
+    { id: "da3", companyId: "groupe-helios-ingenierie", contactId: null, type: "appel", body: "Appeler l'accueil pour trouver l'office manager",
+      dueAt: new Date(now - 1 * day).toISOString(), done: false, author: "", createdAt: new Date(now - 3 * day).toISOString() },
+  );
 }
 
 /* ------------------------------------------------------------------ */

@@ -19,7 +19,7 @@ function Lifecycle({ c }: { c: HsCompany }) {
   return <span className={cls}>{c.lifecycleLabel}</span>;
 }
 
-function ContactList({ contacts }: { contacts: HsContact[] }) {
+function ContactList({ contacts, onCopy }: { contacts: HsContact[]; onCopy?: (c: HsContact) => void }) {
   return (
     <ul className="contacts">
       {contacts.map((p) => (
@@ -30,13 +30,20 @@ function ContactList({ contacts }: { contacts: HsContact[] }) {
             {p.email && <a href={`mailto:${p.email}`}>{p.email}</a>}
             {p.phone && <> · <a href={`tel:${p.phone.replace(/\s/g, "")}`}>{p.phone}</a></>}
           </div>
+          {onCopy && (
+            <button className="copy-contact" onClick={() => onCopy(p)} title="Copie ce contact dans le Radar (rien n'est modifié dans HubSpot)">
+              Copier dans le Radar
+            </button>
+          )}
         </li>
       ))}
     </ul>
   );
 }
 
-export default function HubSpotPanel({ companyId, onChanged }: { companyId: string; onChanged: () => void }) {
+export default function HubSpotPanel({
+  companyId, onChanged, onImported,
+}: { companyId: string; onChanged: () => void; onImported: () => void }) {
   const [data, setData] = useState<State>({ state: "loading" });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -47,6 +54,24 @@ export default function HubSpotPanel({ companyId, onChanged }: { companyId: stri
       .then(setData)
       .catch(() => setData({ state: "error", error: "HubSpot injoignable" }));
   }, [companyId]);
+
+  const [info, setInfo] = useState<string | null>(null);
+
+  // Lecture HubSpot → écriture dans le Radar uniquement
+  const copy = async (c: HsContact) => {
+    setError(null);
+    setInfo(null);
+    const res = await fetch(`/api/companies/${encodeURIComponent(companyId)}/contacts`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name: c.name, jobtitle: c.jobtitle ?? "", email: c.email ?? "", phone: c.phone ?? "", hubspotId: c.id }),
+    });
+    const d = await res.json();
+    if (res.ok) {
+      setInfo(`${c.name} a été ajouté aux contacts du Radar.`);
+      onImported();
+    } else setInfo(d.error || "Erreur");
+  };
 
   const act = async (body: Record<string, string>) => {
     if (body.action === "unlink" && !confirm("Retirer le lien avec cette fiche HubSpot ? (rien n'est modifié dans HubSpot)")) return;
@@ -76,11 +101,12 @@ export default function HubSpotPanel({ companyId, onChanged }: { companyId: stri
       )}
       {data.state === "error" && <p className="error">{data.error}</p>}
       {error && <p className="error">{error}</p>}
+      {info && <p className="info">{info}</p>}
 
       {"visitors" in data && data.visitors.length > 0 && (
         <div className="visitors">
           <div className="small"><strong>Visiteurs reconnus</strong> (déjà contacts HubSpot)</div>
-          <ContactList contacts={data.visitors} />
+          <ContactList contacts={data.visitors} onCopy={copy} />
         </div>
       )}
 
@@ -99,7 +125,7 @@ export default function HubSpotPanel({ companyId, onChanged }: { companyId: stri
             <span>Dernier contact : <b>{date(data.company.lastContacted)}</b></span>
           </div>
           {data.contacts.length ? (
-            <ContactList contacts={data.contacts} />
+            <ContactList contacts={data.contacts} onCopy={copy} />
           ) : (
             <p className="muted small">Aucun contact rattaché à cette entreprise dans HubSpot.</p>
           )}
