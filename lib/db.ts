@@ -120,6 +120,8 @@ const SCHEMA = [
     ts timestamptz not null default now()
   )`,
   `create index if not exists pageviews_company_ts on pageviews (company_id, ts desc)`,
+  // Adresse IP du visiteur, effacée automatiquement après IP_RETENTION_DAYS jours (RGPD).
+  `alter table pageviews add column if not exists ip text`,
   `create table if not exists contacts (
     id bigserial primary key,
     company_id text not null references companies(id) on delete cascade,
@@ -146,6 +148,8 @@ const SCHEMA = [
   )`,
   `create index if not exists activities_company on activities (company_id, created_at desc)`,
 ];
+
+export const ipRetentionDays = () => Math.max(1, Number(process.env.IP_RETENTION_DAYS) || 30);
 
 function pgStore(url: string): Store {
   const sql = neon(url);
@@ -193,11 +197,15 @@ function pgStore(url: string): Store {
         [idt.key, idt.name, idt.domain, idt.network, hit.country ?? idt.country, hit.city, idt.isIsp, hit.ts],
       );
       await sql.query(
-        `insert into pageviews (company_id, visitor_id, session_id, url, path, title, referrer, utm_source, utm_medium, utm_campaign, hubspotutk, ts)
-         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+        `insert into pageviews (company_id, visitor_id, session_id, url, path, title, referrer, utm_source, utm_medium, utm_campaign, hubspotutk, ip, ts)
+         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
         [idt.key, hit.visitorId, hit.sessionId, hit.url, hit.path, hit.title, hit.referrer,
-         hit.utmSource, hit.utmMedium, hit.utmCampaign, hit.hubspotutk, hit.ts],
+         hit.utmSource, hit.utmMedium, hit.utmCampaign, hit.hubspotutk, hit.ip, hit.ts],
       );
+      // Effacement des IP trop anciennes (une fois de temps en temps suffit).
+      if (Math.random() < 0.05) {
+        await sql.query(`update pageviews set ip = null where ip is not null and ts < now() - make_interval(days => $1)`, [ipRetentionDays()]);
+      }
     },
     async listCompanies({ includeIsp }) {
       await migrate();
@@ -215,7 +223,7 @@ function pgStore(url: string): Store {
         pageviews: pvs.map((p) => ({
           id: String(p.id), url: p.url, path: p.path, title: p.title, referrer: p.referrer,
           visitorId: p.visitor_id, utmSource: p.utm_source, utmCampaign: p.utm_campaign,
-          hubspotutk: p.hubspotutk, ts: new Date(p.ts).toISOString(),
+          hubspotutk: p.hubspotutk, ip: p.ip ?? null, ts: new Date(p.ts).toISOString(),
         })),
       };
     },
@@ -385,7 +393,7 @@ function memoryStore(): Store {
       pvs.push({
         id: String(pvs.length + 1), companyId: idt.key, sessionId: hit.sessionId, url: hit.url, path: hit.path,
         title: hit.title, referrer: hit.referrer, visitorId: hit.visitorId, utmSource: hit.utmSource,
-        utmCampaign: hit.utmCampaign, hubspotutk: hit.hubspotutk, ts,
+        utmCampaign: hit.utmCampaign, hubspotutk: hit.hubspotutk, ip: hit.ip, ts,
       });
     },
     async listCompanies({ includeIsp }) {

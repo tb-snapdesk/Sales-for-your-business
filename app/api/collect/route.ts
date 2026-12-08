@@ -62,6 +62,7 @@ export async function POST(req: NextRequest) {
     visitorId: opt(body.vid, 64),
     sessionId: opt(body.sid, 64),
     hubspotutk: opt(body.hutk, 64),
+    ip: ip || null,
     utmSource: url.searchParams.get("utm_source"),
     utmMedium: url.searchParams.get("utm_medium"),
     utmCampaign: url.searchParams.get("utm_campaign"),
