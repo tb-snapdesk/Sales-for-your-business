@@ -1,8 +1,9 @@
 import { neon } from "@neondatabase/serverless";
 import { computeScore, keyPagesRegex } from "./score";
+import { classify } from "./stage";
 import type {
   Activity, ActivityInput, ActivityType, CompanyPatch, CompanyRow, Contact, ContactInput, Hit, IpIdentity, PageviewRow, Status,
-  VisitRaw, VisitorRow, Enrichment, IpHint,
+  VisitRaw, VisitorRow, Enrichment, IpHint, Stage,
 } from "./types";
 import { ACTIVITY_TYPES, STATUSES } from "./types";
 
@@ -62,6 +63,8 @@ export interface Store {
   findVisitMatches(m: { gaIds: string[]; from: Date; to: Date; landingPath: string | null }): Promise<{ visitorId: string | null; ip: string | null; byGa: boolean }[]>;
   getSetting(key: string): Promise<string | null>;
   setSetting(key: string, value: string): Promise<void>;
+  /** Colonne choisie à la main pour un visiteur (null : retour au classement automatique). */
+  setVisitorStage(key: string, stage: Stage | null): Promise<void>;
 }
 
 export type VisitorCompany = {
@@ -78,6 +81,7 @@ export function buildVisitors(
   companies: Map<string, VisitorCompany>,
   people: Map<string, VisitorRow["people"]>,
   ipHints: Map<string, IpHint> = new Map(),
+  stages: Map<string, Stage> = new Map(),
 ): VisitorRow[] {
   const re = keyPagesRegex();
   const groups = new Map<string, VisitRaw[]>();
@@ -95,18 +99,28 @@ export function buildVisitors(
     const source = firstExternal
       ? firstExternal.utmCampaign || firstExternal.utmSource || hostOf(firstExternal.referrer)
       : null;
+    const isIsp = c?.isIsp ?? true;
+    const ppl = c && !c.isIsp ? people.get(last.companyId) ?? [] : [];
+    const sessions = new Set(list.map((p) => sessionKey(p.sessionId, p.ts))).size;
+    const device = [...list].reverse().find((p) => p.device)?.device ?? null;
+    const manual = stages.get(key) ?? null;
+    const cls = classify({
+      companyName: c?.name ?? "", visits: list, sessions, isIsp, known: !isIsp && (!!c?.hubspotId || ppl.length > 0),
+      status: isIsp ? "nouveau" : c?.status ?? "nouveau", device, manual,
+    });
     out.push({
+      ...cls, stageManual: !!manual,
       key, companyId: last.companyId, companyName: c?.name ?? last.companyId, isIsp: c?.isIsp ?? true,
-      people: c && !c.isIsp ? people.get(last.companyId) ?? [] : [],
+      people: ppl,
       ipHint: ipHints.get([...list].reverse().find((p) => p.ip)?.ip ?? "") ?? null,
       domain: c?.domain ?? null, status: c?.status ?? "nouveau", hubspotId: c?.hubspotId ?? null,
       hsOwner: c?.hsOwner ?? null, hsLifecycle: c?.hsLifecycle ?? null, headcount: c?.headcount ?? null, dirigeant: c?.dirigeant ?? null,
       city: c?.city ?? null, firstSeen: list[0].ts, lastSeen: last.ts, pageviews: list.length,
-      sessions: new Set(list.map((p) => sessionKey(p.sessionId, p.ts))).size,
+      sessions,
       keyPageviews: list.filter((p) => re.test(p.path)).length,
       source: source ? source.replace(/^[0-9a-f]{20,}\.safeframe\.googlesyndication\.com$/, "Google Display") : null,
       lastPath: last.path, ip: [...list].reverse().find((p) => p.ip)?.ip ?? null, cookie: !!last.visitorId,
-      device: [...list].reverse().find((p) => p.device)?.device ?? null,
+      device,
     });
   }
   return out.sort((a, b) => b.lastSeen.localeCompare(a.lastSeen)).slice(0, 500);
@@ -215,6 +229,8 @@ const SCHEMA = [
   `alter table pageviews add column if not exists device text`,
   `alter table pageviews add column if not exists ga_client_id text`,
   `create table if not exists settings (key text primary key, value text, updated_at timestamptz not null default now())`,
+  // Colonne du tableau choisie à la main par un commercial (sinon : classement automatique).
+  `create table if not exists visitor_stages (key text primary key, stage text not null, updated_at timestamptz not null default now())`,
   `create table if not exists ip_names (
     ip text primary key,
     company_id text not null,
@@ -313,13 +329,14 @@ function pgStore(url: string): Store {
     },
     async listVisitors(since) {
       await migrate();
-      const [rows, comps, ppl, ips] = await Promise.all([
+      const [rows, comps, ppl, ips, stg] = await Promise.all([
         sql.query(`select company_id, visitor_id, session_id, ip, device, path, url, referrer, utm_source, utm_campaign, ts
                    from pageviews where ts > coalesce($1::timestamptz, now() - interval '90 days') order by ts desc limit 20000`,
                   [since ? since.toISOString() : null]),
         sql.query(`select id, name, is_isp, city, domain, status, hubspot_id, hs_owner, hs_lifecycle, headcount, dirigeant from companies`),
         sql.query(`select id, company_id, name, phone, email, jobtitle from contacts order by created_at`),
         sql.query(`select ip, person, source, manual from ip_names where not shared`),
+        sql.query(`select key, stage from visitor_stages where stage <> 'auto'`),
       ]);
       const raw: VisitRaw[] = rows.map((r) => ({
         companyId: r.company_id, visitorId: r.visitor_id, sessionId: r.session_id, ip: r.ip, device: r.device, path: r.path, url: r.url,
@@ -333,7 +350,8 @@ function pgStore(url: string): Store {
       return buildVisitors(raw, new Map(comps.map((c) => [c.id, {
         name: c.name, isIsp: c.is_isp, city: c.city, domain: c.domain, status: c.status, hubspotId: c.hubspot_id,
         hsOwner: c.hs_owner, hsLifecycle: c.hs_lifecycle, headcount: c.headcount, dirigeant: c.dirigeant,
-      }])), people, new Map(ips.map((r) => [r.ip, { person: r.person, source: r.source, manual: r.manual }])));
+      }])), people, new Map(ips.map((r) => [r.ip, { person: r.person, source: r.source, manual: r.manual }])),
+      new Map(stg.map((r) => [r.key, r.stage as Stage])));
     },
     async claimDigest(day) {
       await migrate();
@@ -430,6 +448,16 @@ function pgStore(url: string): Store {
     async setSetting(key, value) {
       await migrate();
       await sql.query(`insert into settings (key, value) values ($1, $2) on conflict (key) do update set value = excluded.value, updated_at = now()`, [key, value]);
+    },
+    async setVisitorStage(key, stage) {
+      await migrate();
+      if (stage) {
+        await sql.query(`insert into visitor_stages (key, stage) values ($1, $2)
+          on conflict (key) do update set stage = excluded.stage, updated_at = now()`, [key, stage]);
+      } else {
+        // Retour au classement automatique : on garde la ligne, marquée « auto ».
+        await sql.query(`update visitor_stages set stage = 'auto', updated_at = now() where key = $1`, [key]);
+      }
     },
     async contactByEmail(email) {
       await migrate();
@@ -595,6 +623,7 @@ function memoryStore(): Store {
   const activities: Omit<Activity, "contactName">[] = [];
   const digests = new Set<string>();
   const settings = new Map<string, string>();
+  const stages = new Map<string, Stage>();
   const ipNames = new Map<string, { companyId: string; person: string | null; source: string; shared: boolean; manual: boolean; at: number }>();
   let nextId = 1;
   seed(companies, pvs, contacts, activities);
@@ -664,6 +693,7 @@ function memoryStore(): Store {
         }])),
         people,
         new Map([...ipNames].filter(([, n]) => !n.shared).map(([ip, n]) => [ip, { person: n.person, source: n.source, manual: n.manual }])),
+        stages,
       );
     },
     async learnIp(ip, companyId, source, person, manual = false) {
@@ -718,6 +748,9 @@ function memoryStore(): Store {
     },
     async setSetting(key, value) {
       settings.set(key, value);
+    },
+    async setVisitorStage(key, stage) {
+      if (stage) stages.set(key, stage); else stages.delete(key);
     },
     async contactByEmail(email) {
       return contacts.find((c) => c.email.toLowerCase() === email.toLowerCase()) ?? null;

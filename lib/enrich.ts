@@ -29,14 +29,14 @@ const ISP_PATTERNS = [
   /online s\.?a\.?s/i, /hetzner/i, /digitalocean/i, /linode/i, /akamai/i, /cloudflare/i,
   /fastly/i, /apple/i, /icloud/i, /zscaler/i, /m247/i, /datacamp/i, /leaseweb/i,
   /choopa/i, /vultr/i, /oracle/i, /ionos/i, /1&1/i, /contabo/i, /nordvpn/i, /proton/i,
-  /private relay/i, /webaxys/i, /ikoula/i, /o2switch/i, /gandi/i, /infomaniak/i, /hostinger/i,
+  /private relay/i, /packethub/i, /\bvpn\b/i, /mullvad/i, /surfshark/i, /expressvpn/i, /webaxys/i, /ikoula/i, /o2switch/i, /gandi/i, /infomaniak/i, /hostinger/i,
 ];
 
 // Mots génériques : cherchés seulement dans le nom de l'organisation et du réseau, pas dans les
 // remarques libres du registre (« Worldline France hosting » est une vraie entreprise).
 const GENERIC_PATTERNS = [
   /hosting/i, /datacenter/i, /data center/i, /colocation/i,
-  /broadband/i, /telecom/i, /mobile/i, /cable/i, /residential/i, /\bdsl\b/i, /\badsl\b/i,
+  /broadband/i, /telecom/i, /mobile/i, /m[oó]vil/i, /cable/i, /residential/i, /\bdsl\b/i, /\badsl\b/i,
   // FAI étrangers (Brésil, Espagne, Italie…) : « Servicos de Internet », « Provedor », « Telecomunicações »
   /servi[cç]os? de internet/i, /provedor/i, /telecomunica/i, /internet service provider/i, /\bisp\b/i,
 ];
