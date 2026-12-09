@@ -1,5 +1,6 @@
 import dns from "node:dns/promises";
 import type { IpIdentity } from "./types";
+import { CATEGORY_LABEL, DEAD_END, networkOf, rdapCacheGet, rdapCachePut, type NetworkInfo } from "./ipbase";
 
 /**
  * Identification "IP -> organisation" à partir des registres publics (RDAP / WHOIS).
@@ -120,7 +121,19 @@ export async function identifyIp(ip: string): Promise<IpIdentity | null> {
 
   let value: IpIdentity | null = null;
   try {
-    const res = await rdapFetch(ip);
+    // Couche 0 : base IP (réseau mobile, serveur, VPN → inutile de chercher une entreprise).
+    const net = await networkOf(ip).catch((e) => {
+      console.error("[radar] base IP", (e as Error).message);
+      return null;
+    });
+    if (net && DEAD_END.includes(net.category)) {
+      value = deadEnd(net);
+      cache.set(ip, { at: Date.now(), value });
+      return value;
+    }
+    // Couche 3 : registre (RDAP), avec un cache permanent par plage.
+    value = await rdapCacheGet(ip).catch(() => null);
+    const res = value ? null : await rdapFetch(ip);
     if (res) {
       const data = (await res.json()) as RdapResponse;
       const all = flatten(data.entities);
@@ -167,11 +180,19 @@ export async function identifyIp(ip: string): Promise<IpIdentity | null> {
         // Passerelle de sécurité des grandes entreprises : on sait que c'est un grand compte, pas lequel.
         value = { ...value, key: "grand-compte-zscaler", name: "Grande entreprise (passerelle Zscaler)" };
       }
-      // Dernier recours gratuit : le nom DNS de l'adresse IP (certaines entreprises le personnalisent).
+      if (data.startAddress && data.endAddress) await rdapCachePut(data.startAddress, data.endAddress, value).catch(() => {});
+    }
+    if (value) {
+      if (net) value = { ...value, category: value.isIsp ? net.category : "entreprise" };
+      // Couche 4 : le nom DNS de l'adresse IP (certaines entreprises le personnalisent).
       if (value.isIsp) {
         const fromDns = await reverseDnsCompany(ip);
-        if (fromDns) value = { ...value, ...fromDns };
+        if (fromDns) value = { ...value, ...fromDns, category: "entreprise" };
       }
+    } else if (net) {
+      // Registre injoignable : on garde au moins ce que dit la base IP.
+      value = { key: `as${net.asn}`, name: net.asName ?? `Réseau AS${net.asn}`, domain: null, network: null,
+        country: net.country, isIsp: net.category !== "entreprise", source: "base IP", category: net.category };
     }
   } catch (e) {
     console.error("[radar] identification IP impossible", (e as Error).message);
@@ -180,6 +201,19 @@ export async function identifyIp(ip: string): Promise<IpIdentity | null> {
   // Un échec (registre injoignable) n'est gardé qu'une minute, pour réessayer à la page suivante.
   cache.set(ip, { at: value ? Date.now() : Date.now() - CACHE_MS + 60_000, value });
   return value;
+}
+
+/** IP qui ne mènera jamais à une entreprise : téléphone en 4G, serveur, VPN. */
+function deadEnd(net: NetworkInfo): IpIdentity {
+  const who = net.list && net.listSource ? net.listSource : net.asName ?? (net.asn ? `AS${net.asn}` : "Réseau");
+  const label = net.list === "tor" ? "Tor" : CATEGORY_LABEL[net.category];
+  return {
+    key: `reseau-${net.category}-${net.asn ?? net.list ?? "x"}`,
+    name: `${who} (${label})`,
+    domain: null, network: null, country: net.country, isIsp: true,
+    source: net.list ? `liste ${net.list} (${net.listSource})` : "base IP (type de réseau)",
+    category: net.category,
+  };
 }
 
 // Noms de réseau génériques des opérateurs (pools d'abonnés, infrastructure…).

@@ -92,6 +92,7 @@ export default function Dashboard({ hubspotPortalId }: { hubspotPortalId: string
         <div className="top-right">
           <a href="/apollo" className="nav-link">Recherche Apollo</a>
           <a href="/recap" className="nav-link">Récap e-mail</a>
+          <a href="/base-ip" className="nav-link">Base IP</a>
           <a href="/installation" className="nav-link">Installer le tag</a>
           {mode === "demo" && (
             <span className="pill pill-warn" title="Aucune base configurée : données fictives en mémoire">

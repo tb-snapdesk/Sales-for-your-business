@@ -17,6 +17,7 @@ export interface IpIdentity {
   country: string | null;
   isIsp: boolean; // FAI grand public, mobile, hébergeur, VPN : pas une entreprise identifiable
   source: string;
+  category?: string; // nature du réseau d'après la base IP (fai, mobile, hebergeur, vpn, entreprise…)
 }
 
 /** Visite envoyée par le tag. */

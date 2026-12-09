@@ -238,3 +238,10 @@ input, select, textarea { font: inherit; padding: 7px 9px; border: 1px solid var
 .vcard-reach { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); line-height: 1.45; cursor: default; }
 .vcard-reach a { white-space: nowrap; }
 .vcard-reset { font-size: 11px; color: var(--muted); }
+
+/* Base IP */
+.ipbase .table { width: 100%; margin-bottom: 8px; }
+.ipbase .table tbody tr { cursor: default; }
+.ip-test { display: flex; gap: 8px; margin-bottom: 8px; }
+.ip-test input { padding: 7px 10px; border: 1px solid #d0d5dd; border-radius: 7px; font: inherit; width: 240px; }
+.cascade { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px 12px 12px 32px; line-height: 1.7; }

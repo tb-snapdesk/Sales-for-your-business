@@ -228,6 +228,9 @@ const SCHEMA = [
   `alter table companies add column if not exists enriched_at timestamptz`,
   `alter table pageviews add column if not exists device text`,
   `alter table pageviews add column if not exists ga_client_id text`,
+  // Mesure : quelle couche a identifié la visite (registre, base IP, cookie HubSpot…) et type de réseau.
+  `alter table pageviews add column if not exists resolved_by text`,
+  `alter table pageviews add column if not exists net_category text`,
   `create table if not exists settings (key text primary key, value text, updated_at timestamptz not null default now())`,
   // Colonne du tableau choisie à la main par un commercial (sinon : classement automatique).
   `create table if not exists visitor_stages (key text primary key, stage text not null, updated_at timestamptz not null default now())`,
@@ -317,10 +320,11 @@ function pgStore(url: string): Store {
         [idt.key, idt.name, idt.domain, idt.network, hit.country ?? idt.country, hit.city, idt.isIsp, hit.ts],
       );
       await sql.query(
-        `insert into pageviews (company_id, visitor_id, session_id, url, path, title, referrer, utm_source, utm_medium, utm_campaign, hubspotutk, ip, ts, device, ga_client_id)
-         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
+        `insert into pageviews (company_id, visitor_id, session_id, url, path, title, referrer, utm_source, utm_medium, utm_campaign, hubspotutk, ip, ts, device, ga_client_id, resolved_by, net_category)
+         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
         [idt.key, hit.visitorId, hit.sessionId, hit.url, hit.path, hit.title, hit.referrer,
-         hit.utmSource, hit.utmMedium, hit.utmCampaign, hit.hubspotutk, hit.ip, hit.ts, hit.device, hit.gaClientId],
+         hit.utmSource, hit.utmMedium, hit.utmCampaign, hit.hubspotutk, hit.ip, hit.ts, hit.device, hit.gaClientId,
+         idt.source, idt.category ?? null],
       );
       // Effacement des IP trop anciennes (une fois de temps en temps suffit).
       if (Math.random() < 0.05) {
