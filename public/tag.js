@@ -78,7 +78,10 @@
     setCookie(VID, vid, 395); // ~13 mois
     var sid = cookie(SID) || uid();
     setCookie(SID, sid, 1800 / 86400); // la session expire après 30 min d'inactivité
-    return { vid: vid, sid: sid, hutk: cookie("hubspotutk") };
+    // Identifiant Google Analytics (cookie _ga « GA1.1.123.456 » → « 123.456 ») : sert à retrouver
+    // la même visite dans Leadfeeder, qui le relève aussi.
+    var ga = (cookie("_ga") || "").split(".").slice(-2).join(".");
+    return { vid: vid, sid: sid, hutk: cookie("hubspotutk"), ga: /^\d+\.\d+$/.test(ga) ? ga : null };
   }
 
   function send() {
@@ -90,6 +93,7 @@
       vid: i.vid || null,
       sid: i.sid || null,
       hutk: i.hutk || null,
+      ga: i.ga || null,
     };
     if (debugIp) payload.debugIp = debugIp;
     var body = JSON.stringify(payload);

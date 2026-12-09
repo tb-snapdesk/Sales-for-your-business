@@ -30,6 +30,7 @@ export interface Hit {
   visitorId: string | null; // seulement si consentement
   sessionId: string | null; // seulement si consentement
   hubspotutk: string | null; // seulement si consentement
+  gaClientId: string | null; // identifiant Google Analytics (seulement si consentement)
   ip: string | null; // effacée au bout de 30 jours (IP_RETENTION_DAYS)
   device: Device | null;
   utmSource: string | null;
@@ -90,6 +91,7 @@ export interface PageviewRow {
   hubspotutk: string | null;
   ip?: string | null;
   device?: Device | null;
+  gaClientId?: string | null;
   ts: string;
 }
 

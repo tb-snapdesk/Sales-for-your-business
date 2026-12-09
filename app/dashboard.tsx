@@ -209,9 +209,13 @@ function Visitors({ selected, onSelect }: { selected: string | null; onSelect: (
   const [onlyKnown, setOnlyKnown] = useState(false);
   const [onlyBack, setOnlyBack] = useState(false);
   const [onlyDesktop, setOnlyDesktop] = useState(false);
+  const [lf, setLf] = useState<{ on: boolean; busy: boolean; msg: string }>({ on: false, busy: false, msg: "" });
 
   const load = useCallback(
-    () => fetch("/api/visitors", { cache: "no-store" }).then((r) => r.json()).then((d) => setRows(d.visitors ?? [])),
+    () => fetch("/api/visitors", { cache: "no-store" }).then((r) => r.json()).then((d) => {
+      setRows(d.visitors ?? []);
+      setLf((x) => ({ ...x, on: !!d.leadfeeder }));
+    }),
     [],
   );
   useEffect(() => {
@@ -240,8 +244,23 @@ function Visitors({ selected, onSelect }: { selected: string | null; onSelect: (
           <label className="check"><input type="checkbox" checked={onlyKnown} onChange={(e) => setOnlyKnown(e.target.checked)} /> Seulement les identifiés</label>
           <label className="check"><input type="checkbox" checked={onlyBack} onChange={(e) => setOnlyBack(e.target.checked)} /> Revenus plusieurs fois</label>
           <label className="check"><input type="checkbox" checked={onlyDesktop} onChange={(e) => setOnlyDesktop(e.target.checked)} /> Sans les téléphones</label>
+          {lf.on && (
+            <button className="ghost" disabled={lf.busy} title="Lit les visites Leadfeeder des 7 derniers jours et nomme les anonymes correspondants (fait aussi automatiquement toutes les 30 min)."
+              onClick={async () => {
+                setLf((x) => ({ ...x, busy: true, msg: "" }));
+                const res = await fetch("/api/leadfeeder", { method: "POST" });
+                const d = await res.json().catch(() => ({}));
+                setLf((x) => ({ ...x, busy: false, msg: res.ok
+                  ? `Leadfeeder : ${d.companies?.length ?? 0} entreprise(s), ${d.matchedVisits ?? 0} visite(s) retrouvée(s) ici.`
+                  : d.error || "Erreur Leadfeeder" }));
+                load();
+              }}>
+              {lf.busy ? "Synchronisation…" : "Synchroniser Leadfeeder"}
+            </button>
+          )}
         </div>
       </section>
+      {lf.msg && <p className="small" style={{ margin: "0 0 8px" }}>{lf.msg}</p>}
       {anon.length > 0 && (
         <p className="small" style={{ margin: "0 0 10px" }}>
           Anonymes : <b>{anon.length - anonMobile}</b> sur ordinateur ou tablette (identifiables : entreprise derrière la box du bureau),{" "}

@@ -55,6 +55,13 @@ export interface Store {
   reattributeIp(companyId: string, ip: string, days: number | null): Promise<number>;
   ensureCompany(identity: IpIdentity): Promise<void>;
   contactByEmail(email: string): Promise<Contact | null>;
+
+  // Leadfeeder : retrouver chez nous une visite vue par Leadfeeder
+  /** Visites anonymes (sous un opérateur) correspondant à une visite Leadfeeder : même identifiant Google
+   *  Analytics, sinon même page d'arrivée à la même minute. */
+  findVisitMatches(m: { gaIds: string[]; from: Date; to: Date; landingPath: string | null }): Promise<{ visitorId: string | null; ip: string | null; byGa: boolean }[]>;
+  getSetting(key: string): Promise<string | null>;
+  setSetting(key: string, value: string): Promise<void>;
 }
 
 export type VisitorCompany = {
@@ -206,6 +213,8 @@ const SCHEMA = [
   `alter table companies add column if not exists dirigeant text`,
   `alter table companies add column if not exists enriched_at timestamptz`,
   `alter table pageviews add column if not exists device text`,
+  `alter table pageviews add column if not exists ga_client_id text`,
+  `create table if not exists settings (key text primary key, value text, updated_at timestamptz not null default now())`,
   `create table if not exists ip_names (
     ip text primary key,
     company_id text not null,
@@ -292,10 +301,10 @@ function pgStore(url: string): Store {
         [idt.key, idt.name, idt.domain, idt.network, hit.country ?? idt.country, hit.city, idt.isIsp, hit.ts],
       );
       await sql.query(
-        `insert into pageviews (company_id, visitor_id, session_id, url, path, title, referrer, utm_source, utm_medium, utm_campaign, hubspotutk, ip, ts, device)
-         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
+        `insert into pageviews (company_id, visitor_id, session_id, url, path, title, referrer, utm_source, utm_medium, utm_campaign, hubspotutk, ip, ts, device, ga_client_id)
+         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
         [idt.key, hit.visitorId, hit.sessionId, hit.url, hit.path, hit.title, hit.referrer,
-         hit.utmSource, hit.utmMedium, hit.utmCampaign, hit.hubspotutk, hit.ip, hit.ts, hit.device],
+         hit.utmSource, hit.utmMedium, hit.utmCampaign, hit.hubspotutk, hit.ip, hit.ts, hit.device, hit.gaClientId],
       );
       // Effacement des IP trop anciennes (une fois de temps en temps suffit).
       if (Math.random() < 0.05) {
@@ -402,6 +411,25 @@ function pgStore(url: string): Store {
         `insert into companies (id, name, domain, network, country, city, is_isp, first_seen, last_seen)
          values ($1,$2,$3,$4,$5,null,$6,now(),now()) on conflict (id) do nothing`,
         [idt.key, idt.name, idt.domain, idt.network, idt.country, idt.isIsp]);
+    },
+    async findVisitMatches({ gaIds, from, to, landingPath }) {
+      await migrate();
+      const rows = await sql.query(
+        `select distinct p.visitor_id, p.ip, (p.ga_client_id = any($1::text[])) as by_ga
+         from pageviews p join companies c on c.id = p.company_id
+         where c.is_isp and (p.ga_client_id = any($1::text[])
+           or ($4::text is not null and p.path = $4 and p.ts between $2 and $3))`,
+        [gaIds, from.toISOString(), to.toISOString(), landingPath]);
+      return rows.map((r) => ({ visitorId: r.visitor_id, ip: r.ip, byGa: !!r.by_ga }));
+    },
+    async getSetting(key) {
+      await migrate();
+      const [r] = await sql.query(`select value from settings where key = $1`, [key]);
+      return r?.value ?? null;
+    },
+    async setSetting(key, value) {
+      await migrate();
+      await sql.query(`insert into settings (key, value) values ($1, $2) on conflict (key) do update set value = excluded.value, updated_at = now()`, [key, value]);
     },
     async contactByEmail(email) {
       await migrate();
@@ -566,6 +594,7 @@ function memoryStore(): Store {
   const contacts: Contact[] = [];
   const activities: Omit<Activity, "contactName">[] = [];
   const digests = new Set<string>();
+  const settings = new Map<string, string>();
   const ipNames = new Map<string, { companyId: string; person: string | null; source: string; shared: boolean; manual: boolean; at: number }>();
   let nextId = 1;
   seed(companies, pvs, contacts, activities);
@@ -610,7 +639,7 @@ function memoryStore(): Store {
       pvs.push({
         id: String(pvs.length + 1), companyId: idt.key, sessionId: hit.sessionId, url: hit.url, path: hit.path,
         title: hit.title, referrer: hit.referrer, visitorId: hit.visitorId, utmSource: hit.utmSource,
-        utmCampaign: hit.utmCampaign, hubspotutk: hit.hubspotutk, ip: hit.ip, device: hit.device, ts,
+        utmCampaign: hit.utmCampaign, hubspotutk: hit.hubspotutk, ip: hit.ip, device: hit.device, gaClientId: hit.gaClientId, ts,
       });
     },
     async claimDigest(day) {
@@ -671,6 +700,24 @@ function memoryStore(): Store {
         isIsp: idt.isIsp, status: "nouveau", owner: "", notes: "", hubspotId: null, firstSeen: ts, lastSeen: ts,
         siren: null, headcount: null, hsOwner: null, hsLifecycle: null, dirigeant: null, enrichedAt: null,
       });
+    },
+    async findVisitMatches({ gaIds, from, to, landingPath }) {
+      const out = new Map<string, { visitorId: string | null; ip: string | null; byGa: boolean }>();
+      for (const p of pvs) {
+        if (!companies.get(p.companyId)?.isIsp) continue;
+        const byGa = !!p.gaClientId && gaIds.includes(p.gaClientId);
+        const t = new Date(p.ts).getTime();
+        if (byGa || (!!landingPath && p.path === landingPath && t >= from.getTime() && t <= to.getTime())) {
+          out.set(`${p.visitorId}|${p.ip}`, { visitorId: p.visitorId ?? null, ip: p.ip ?? null, byGa });
+        }
+      }
+      return [...out.values()];
+    },
+    async getSetting(key) {
+      return settings.get(key) ?? null;
+    },
+    async setSetting(key, value) {
+      settings.set(key, value);
     },
     async contactByEmail(email) {
       return contacts.find((c) => c.email.toLowerCase() === email.toLowerCase()) ?? null;
