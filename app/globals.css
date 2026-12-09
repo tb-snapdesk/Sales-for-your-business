@@ -202,3 +202,46 @@ input, select, textarea { font: inherit; padding: 7px 9px; border: 1px solid var
 .name-ip { display: grid; gap: 6px; margin-top: 6px; }
 .name-ip input { padding: 6px 8px; border: 1px solid #d0d5dd; border-radius: 6px; font: inherit; }
 .name-ip .err { color: #b42318; }
+
+/* Tableau des visiteurs (Kanban) */
+.board-wrap { flex: 1; min-width: 0; }
+.board { display: grid; grid-template-columns: repeat(5, minmax(220px, 1fr)); gap: 12px; align-items: start; overflow-x: auto; padding-bottom: 8px; }
+.col { background: #eef0f3; border-radius: 12px; padding: 10px; min-height: 240px; border: 2px solid transparent; transition: border-color .1s, background .1s; }
+.col.drop-on, .tabs button.drop-on { border-color: var(--accent); background: #e6edff; }
+.col-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.col-title { font-weight: 650; font-size: 13px; display: flex; align-items: center; gap: 6px; }
+.col-title::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: #9aa3af; }
+.col-interesse .col-title::before { background: #d4a017; }
+.col-chaud .col-title::before { background: var(--hot); }
+.col-connu .col-title::before { background: #d9480f; }
+.col-contacte .col-title::before { background: #16a34a; }
+.col-n { font-size: 12px; color: var(--muted); background: #fff; border-radius: 10px; padding: 1px 8px; font-variant-numeric: tabular-nums; }
+.col-hint { font-size: 11px; color: var(--muted); margin: 4px 0 10px; line-height: 1.35; }
+.col-cards { display: flex; flex-direction: column; gap: 8px; }
+.col-empty { font-size: 12px; color: #9aa3af; text-align: center; border: 1px dashed #cfd5dd; border-radius: 8px; padding: 18px 6px; margin: 0; }
+.hidden-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; }
+.vcard { background: var(--card); border: 1px solid var(--line); border-radius: 9px; padding: 10px 11px; cursor: grab; box-shadow: 0 1px 2px rgba(16,24,40,.04); font-size: 12.5px; }
+.vcard:hover { border-color: #c7cdd6; }
+.vcard.sel { border-color: var(--accent); box-shadow: 0 0 0 2px #dbe4ff; }
+.vcard.dragging { opacity: .45; }
+.vcard.is-anon { background: #fbfbfc; }
+.vcard-top { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; }
+.vcard-name { font-weight: 650; font-size: 13px; line-height: 1.3; word-break: break-word; }
+.vcard-name .pill { margin-left: 4px; }
+.vcard-time { font-size: 11px; color: var(--muted); white-space: nowrap; }
+.vcard-sub { color: var(--muted); font-size: 11.5px; margin-top: 2px; }
+.chips { list-style: none; padding: 0; margin: 8px 0 0; display: flex; flex-wrap: wrap; gap: 4px; }
+.chip { font-size: 11px; background: var(--cold-bg); color: var(--cold); border-radius: 6px; padding: 2px 6px; line-height: 1.35; }
+.chip-hot { background: var(--hot-bg); color: var(--hot); }
+.chip-warm { background: var(--warm-bg); color: var(--warm); }
+.chip-video { background: #f3e8ff; color: #7e22ce; }
+.vcard-reach { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); line-height: 1.45; cursor: default; }
+.vcard-reach a { white-space: nowrap; }
+.vcard-reset { font-size: 11px; color: var(--muted); }
+
+/* Base IP */
+.ipbase .table { width: 100%; margin-bottom: 8px; }
+.ipbase .table tbody tr { cursor: default; }
+.ip-test { display: flex; gap: 8px; margin-bottom: 8px; }
+.ip-test input { padding: 7px 10px; border: 1px solid #d0d5dd; border-radius: 7px; font: inherit; width: 240px; }
+.cascade { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px 12px 12px 32px; line-height: 1.7; }

@@ -1,0 +1,235 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { HIDDEN_STAGES, STAGES, type Stage, type VisitorRow } from "@/lib/types";
+import { NameIp } from "./reach";
+
+function timeAgo(iso: string): string {
+  const m = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
+  if (m < 1) return "à l'instant";
+  if (m < 60) return `il y a ${m} min`;
+  const h = Math.round(m / 60);
+  if (h < 24) return `il y a ${h} h`;
+  const d = Math.round(h / 24);
+  return d === 1 ? "hier" : `il y a ${d} j`;
+}
+
+const PER_COLUMN = 40;
+const deviceIcon = (d: VisitorRow["device"]) => (d === "mobile" ? "📱" : d === "tablette" ? "📱" : d === "ordinateur" ? "💻" : "");
+
+/**
+ * Tableau des visiteurs, colonne par niveau d'intérêt. Les cartes se rangent toutes seules ;
+ * on peut les glisser dans une autre colonne (mémorisé dans le Radar, jamais dans HubSpot).
+ * Les visiteurs venus d'une campagne de notoriété sans autre signe d'intérêt sont rangés à part.
+ */
+export default function Board({ selected, onSelect }: { selected: string | null; onSelect: (companyId: string) => void }) {
+  const [rows, setRows] = useState<VisitorRow[] | null>(null);
+  const [tab, setTab] = useState<"board" | "notoriete" | "archive">("board");
+  const [hideAnon, setHideAnon] = useState(false);
+  const [hideMobile, setHideMobile] = useState(false);
+  const [query, setQuery] = useState("");
+  const [dragKey, setDragKey] = useState<string | null>(null);
+  const [over, setOver] = useState<string | null>(null);
+  const [lf, setLf] = useState<{ on: boolean; busy: boolean; msg: string }>({ on: false, busy: false, msg: "" });
+
+  const load = useCallback(
+    () => fetch("/api/visitors", { cache: "no-store" }).then((r) => r.json()).then((d) => {
+      setRows(d.visitors ?? []);
+      setLf((x) => ({ ...x, on: !!d.leadfeeder }));
+    }),
+    [],
+  );
+  useEffect(() => {
+    load();
+    const t = setInterval(load, 30000);
+    return () => clearInterval(t);
+  }, [load]);
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return (rows ?? [])
+      .filter((v) => !hideAnon || !v.isIsp)
+      .filter((v) => !hideMobile || v.device !== "mobile")
+      .filter((v) => !q || `${v.companyName} ${v.domain ?? ""} ${v.city ?? ""} ${v.people.map((p) => p.name).join(" ")} ${v.spaces.join(" ")}`
+        .toLowerCase().includes(q));
+  }, [rows, hideAnon, hideMobile, query]);
+
+  const byStage = useMemo(() => {
+    const m = new Map<Stage, VisitorRow[]>();
+    for (const v of filtered) (m.get(v.stage) ?? m.set(v.stage, []).get(v.stage)!).push(v);
+    return m;
+  }, [filtered]);
+
+  const move = async (key: string, stage: Stage | null) => {
+    const v = rows?.find((x) => x.key === key);
+    if (!v || (stage && v.stage === stage)) return;
+    // Affichage immédiat, puis enregistrement
+    setRows((list) => (list ?? []).map((x) => (x.key === key ? { ...x, stage: stage ?? x.stage, stageManual: !!stage } : x)));
+    await fetch("/api/visitors/stage", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ key, stage, companyId: v.companyId }),
+    });
+    load();
+  };
+
+  const dropProps = (stage: Stage) => ({
+    onDragOver: (e: React.DragEvent) => { e.preventDefault(); setOver(stage); },
+    onDragLeave: () => setOver((o) => (o === stage ? null : o)),
+    onDrop: (e: React.DragEvent) => {
+      e.preventDefault();
+      const key = e.dataTransfer.getData("text/plain") || dragKey;
+      setOver(null);
+      setDragKey(null);
+      if (key) move(key, stage);
+    },
+  });
+
+  const card = (v: VisitorRow) => (
+    <VisitorCard key={v.key} v={v} selected={selected === v.companyId} onOpen={() => onSelect(v.companyId)} onNamed={load}
+      onReset={v.stageManual ? () => move(v.key, null) : undefined}
+      onDragStart={(e) => { e.dataTransfer.setData("text/plain", v.key); e.dataTransfer.effectAllowed = "move"; setDragKey(v.key); }}
+      onDragEnd={() => { setDragKey(null); setOver(null); }} dragging={dragKey === v.key} />
+  );
+
+  const hiddenCount = (id: Stage) => byStage.get(id)?.length ?? 0;
+
+  return (
+    <div className="board-wrap">
+      <section className="toolbar">
+        <div className="tabs">
+          <button className={tab === "board" ? "on" : ""} onClick={() => setTab("board")}>
+            Tableau <span className="n">{STAGES.reduce((n, s) => n + (byStage.get(s.id)?.length ?? 0), 0)}</span>
+          </button>
+          {HIDDEN_STAGES.map((s) => (
+            <button key={s.id} className={`${tab === s.id ? "on" : ""} ${over === s.id ? "drop-on" : ""}`}
+              onClick={() => setTab(s.id)} {...dropProps(s.id)}
+              title={s.id === "notoriete"
+                ? "Venus d'une campagne de notoriété (vidéo) sans autre signe d'intérêt. Ils remontent dans le tableau dès qu'ils reviennent ou regardent un espace."
+                : "Cartes rangées à la main (pas intéressés, hors cible…). Glissez une carte ici pour l'archiver."}>
+              {s.label} <span className="n">{hiddenCount(s.id)}</span>
+            </button>
+          ))}
+        </div>
+        <div className="toolbar-right">
+          <input placeholder="Rechercher (entreprise, personne, espace…)" value={query} onChange={(e) => setQuery(e.target.value)} />
+          <label className="check"><input type="checkbox" checked={hideAnon} onChange={(e) => setHideAnon(e.target.checked)} /> Masquer les anonymes</label>
+          <label className="check"><input type="checkbox" checked={hideMobile} onChange={(e) => setHideMobile(e.target.checked)} /> Sans les téléphones</label>
+          {lf.on && (
+            <button className="ghost" disabled={lf.busy}
+              title="Lit les visites Leadfeeder des 7 derniers jours et nomme les anonymes correspondants (fait aussi automatiquement toutes les 30 min)."
+              onClick={async () => {
+                setLf((x) => ({ ...x, busy: true, msg: "" }));
+                const res = await fetch("/api/leadfeeder", { method: "POST" });
+                const d = await res.json().catch(() => ({}));
+                setLf((x) => ({ ...x, busy: false, msg: res.ok
+                  ? `Leadfeeder : ${d.companies?.length ?? 0} entreprise(s), ${d.matchedVisits ?? 0} visite(s) retrouvée(s) ici.`
+                  : d.error || "Erreur Leadfeeder" }));
+                load();
+              }}>
+              {lf.busy ? "Synchronisation…" : "Synchroniser Leadfeeder"}
+            </button>
+          )}
+        </div>
+      </section>
+      {lf.msg && <p className="small" style={{ margin: "0 0 8px" }}>{lf.msg}</p>}
+      {rows === null && <p className="muted">Chargement…</p>}
+
+      {rows !== null && tab === "board" && (
+        <div className="board">
+          {STAGES.map((s) => {
+            const list = byStage.get(s.id) ?? [];
+            return (
+              <section key={s.id} className={`col col-${s.id} ${over === s.id ? "drop-on" : ""}`} {...dropProps(s.id)}>
+                <header className="col-head">
+                  <span className="col-title">{s.label}</span>
+                  <span className="col-n">{list.length}</span>
+                </header>
+                <p className="col-hint">{s.hint}</p>
+                <div className="col-cards">
+                  {list.slice(0, PER_COLUMN).map(card)}
+                  {list.length > PER_COLUMN && <p className="muted small">+ {list.length - PER_COLUMN} autres (affinez avec la recherche)</p>}
+                  {!list.length && <p className="col-empty">Glissez une carte ici</p>}
+                </div>
+              </section>
+            );
+          })}
+        </div>
+      )}
+
+      {rows !== null && tab !== "board" && (
+        <div className="hidden-grid">
+          {(byStage.get(tab) ?? []).map(card)}
+          {!(byStage.get(tab) ?? []).length && <p className="muted">Aucune carte.</p>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function VisitorCard({
+  v, selected, onOpen, onNamed, onReset, onDragStart, onDragEnd, dragging,
+}: {
+  v: VisitorRow; selected: boolean; onOpen: () => void; onNamed: () => void; onReset?: () => void;
+  onDragStart: (e: React.DragEvent) => void; onDragEnd: () => void; dragging: boolean;
+}) {
+  const person = v.people.find((p) => p.phone || p.email) ?? v.people[0];
+  const stop = (e: React.MouseEvent) => e.stopPropagation();
+  const decideur = `https://www.linkedin.com/search/results/people/?keywords=${encodeURIComponent(
+    `${v.companyName.replace(/\(.*?\)/g, "")} office manager OR DAF OR RH OR CEO`)}`;
+  return (
+    <article className={`vcard ${selected ? "sel" : ""} ${dragging ? "dragging" : ""} ${v.isIsp ? "is-anon" : ""}`}
+      draggable onDragStart={onDragStart} onDragEnd={onDragEnd} onClick={onOpen}>
+      <div className="vcard-top">
+        <div className="vcard-name">
+          {v.isIsp ? <span className="anon">Anonyme</span> : v.companyName}
+          {v.hubspotId && <span className="pill pill-hs">HubSpot</span>}
+        </div>
+        <span className="vcard-time" title={new Date(v.lastSeen).toLocaleString("fr-FR")}>{deviceIcon(v.device)} {timeAgo(v.lastSeen)}</span>
+      </div>
+      <div className="vcard-sub">
+        {v.isIsp ? `via ${v.companyName}${v.city ? ` · ${v.city}` : ""}` : [v.headcount, v.city].filter(Boolean).join(" · ") || v.domain || "entreprise identifiée"}
+      </div>
+      {v.ipHint?.person && !v.isIsp && <div className="vcard-sub">probablement <b>{v.ipHint.person}</b> ({v.ipHint.source})</div>}
+
+      {v.signals.length > 0 && (
+        <ul className="chips">
+          {v.signals.slice(0, 4).map((s) => <li key={s} className={chipClass(s)}>{s}</li>)}
+        </ul>
+      )}
+
+      <div className="vcard-reach" onClick={stop}>
+        {person ? (
+          <>
+            <b>{person.name}</b>{person.jobtitle && <span className="muted"> · {person.jobtitle}</span>}
+            <div>
+              {person.phone && <a href={`tel:${person.phone.replace(/\s/g, "")}`}>{person.phone}</a>}
+              {person.phone && person.email && " · "}
+              {person.email && <a href={`mailto:${person.email}`}>{person.email}</a>}
+            </div>
+          </>
+        ) : v.isIsp ? (
+          v.ip && v.device !== "mobile" ? <NameIp ip={v.ip} onNamed={onNamed} /> : <span className="muted">Pas encore identifiable</span>
+        ) : (
+          <>
+            {v.hsOwner && <div>Suivi par <b>{v.hsOwner}</b></div>}
+            {v.dirigeant && <div>Dirigeant : <b>{v.dirigeant}</b></div>}
+            <a href={decideur} target="_blank" rel="noreferrer">Trouver le décideur</a>
+            {v.domain && <> · <a href="/apollo" title="Chercher les décideurs dans Apollo (lundi, sur votre go)">Apollo</a></>}
+          </>
+        )}
+      </div>
+      {onReset && (
+        <button className="link-btn vcard-reset" onClick={(e) => { stop(e); onReset(); }} title="Annuler le déplacement manuel">
+          déplacé à la main · remettre en automatique
+        </button>
+      )}
+    </article>
+  );
+}
+
+function chipClass(s: string): string {
+  if (/contact \/ devis|Revenu|Espace/.test(s)) return "chip chip-hot";
+  if (/vidéo/.test(s)) return "chip chip-video";
+  if (/Pub|Quartier/.test(s)) return "chip chip-warm";
+  return "chip";
+}

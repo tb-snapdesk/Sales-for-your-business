@@ -17,6 +17,7 @@ export interface IpIdentity {
   country: string | null;
   isIsp: boolean; // FAI grand public, mobile, hébergeur, VPN : pas une entreprise identifiable
   source: string;
+  category?: string; // nature du réseau d'après la base IP (fai, mobile, hebergeur, vpn, entreprise…)
 }
 
 /** Visite envoyée par le tag. */
@@ -154,6 +155,25 @@ export interface ActivityInput {
   author: string;
 }
 
+/**
+ * Colonnes du tableau (Kanban). Classement automatique, sauf si un commercial a déplacé la carte.
+ * « notoriete » : venus d'une campagne de notoriété (vidéo UGC…) sans autre signe d'intérêt :
+ * rangés à part, hors du tableau principal.
+ */
+export const STAGES = [
+  { id: "nouveau", label: "Nouveaux visiteurs", hint: "Une seule visite, pas encore de signe d'intérêt" },
+  { id: "interesse", label: "Intéressés", hint: "A regardé un espace, ou revient sur le site" },
+  { id: "chaud", label: "Chauds", hint: "Espaces vus et visites répétées, ou page contact / devis" },
+  { id: "connu", label: "Contacts HubSpot", hint: "Personne ou entreprise déjà connue : on sait qui appeler" },
+  { id: "contacte", label: "Déjà contactés", hint: "Pris en charge par un commercial" },
+] as const;
+export const HIDDEN_STAGES = [
+  { id: "notoriete", label: "Notoriété (vidéo UGC)" },
+  { id: "archive", label: "Archivés" },
+] as const;
+export type Stage = (typeof STAGES)[number]["id"] | (typeof HIDDEN_STAGES)[number]["id"];
+export const ALL_STAGE_IDS: readonly string[] = [...STAGES, ...HIDDEN_STAGES].map((s) => s.id);
+
 /** Un visiteur (navigateur avec cookie, sinon adresse IP), connu ou anonyme. */
 export interface VisitorRow {
   key: string;
@@ -180,6 +200,11 @@ export interface VisitorRow {
   ip: string | null;
   device: Device | null;
   cookie: boolean;
+  stage: Stage;
+  stageManual: boolean; // déplacé à la main par un commercial
+  spaces: string[]; // espaces Snapdesk consultés (fiches /bureaux-flexibles/…)
+  signals: string[]; // pourquoi il est dans cette colonne, en clair
+  coldCampaign: boolean; // arrivé par une campagne de notoriété
 }
 
 /** Ligne brute utilisée pour construire la liste des visiteurs. */

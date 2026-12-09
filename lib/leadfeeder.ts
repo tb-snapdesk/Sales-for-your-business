@@ -12,24 +12,39 @@ import { companyIdentity, enrich } from "./identify";
 
 const BASE = "https://api.leadfeeder.com/v1";
 
+/** Clé nettoyée : espaces, retours à la ligne, guillemets ou préfixe « Token » collés par erreur. */
+function apiKey(): string {
+  return (process.env.LEADFEEDER_API_KEY || "")
+    .trim()
+    .replace(/^["']+|["']+$/g, "")
+    .replace(/^(token|bearer)\s*[:=]?\s*/i, "")
+    .replace(/^x-api-key\s*:\s*/i, "")
+    .trim();
+}
+
 export function leadfeederConfigured(): boolean {
-  return !!process.env.LEADFEEDER_API_KEY;
+  return !!apiKey();
 }
 
 async function lf<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${BASE}${path}`, {
     ...init,
-    headers: { "X-Api-Key": process.env.LEADFEEDER_API_KEY || "", accept: "application/json", "content-type": "application/json" },
+    headers: { "X-Api-Key": apiKey(), accept: "application/json", "content-type": "application/json" },
     signal: AbortSignal.timeout(20000),
   }).catch((e: Error) => {
     throw new Error(`Leadfeeder injoignable (${e.message}).`);
   });
   const text = await res.text();
   if (!res.ok) {
-    let code = "";
-    try { code = JSON.parse(text).code ?? ""; } catch { /* */ }
-    const why = res.status === 403 || res.status === 401 ? "clé refusée ou droits insuffisants" : res.status === 429 ? "trop de requêtes" : `erreur ${res.status}`;
-    throw new Error(`Leadfeeder : ${why}${code ? ` (${code})` : ""}.`);
+    let detail = "";
+    try {
+      const j = JSON.parse(text);
+      detail = [j.code, j.message ?? j.errors?.[0]?.detail ?? j.errors?.[0]?.title].filter(Boolean).join(" – ");
+    } catch { detail = text.replace(/\s+/g, " ").slice(0, 120); }
+    const why = res.status === 403 || res.status === 401 ? "clé refusée ou droits insuffisants" : res.status === 429 ? "trop de requêtes" : "erreur";
+    const k = apiKey();
+    const hint = res.status === 401 || res.status === 403 ? ` Clé lue dans Vercel : ${k.length} caractères.` : "";
+    throw new Error(`Leadfeeder : ${why} (HTTP ${res.status}${detail ? ` : ${detail}` : ""}).${hint}`);
   }
   return JSON.parse(text) as T;
 }
@@ -89,7 +104,7 @@ export async function syncLeadfeeder(days = 7): Promise<SyncReport> {
       const a = c?.attributes;
       if (!c || c.type !== "company" || !a?.name) continue;
       const domain = host(a.url);
-      if (domain && /(^|\.)snapdesk\.(co|fr|com)$/.test(domain)) continue; // nos propres visites
+      if ((domain && /(^|\.)snapdesk\.(co|fr|com)$/.test(domain)) || /snapdesk/i.test(a.name)) continue; // nos propres visites
       const identity = await companyIdentity(a.name, domain);
       await store.ensureCompany({ ...identity, source: "Leadfeeder" });
       await store.enrichCompany(identity.key, {

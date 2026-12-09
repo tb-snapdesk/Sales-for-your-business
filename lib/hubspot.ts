@@ -73,7 +73,7 @@ const contactUrl = (id: string) => `https://app.hubspot.com/contacts/${portal()}
  * Verrou lecture seule. HubSpot utilise POST pour deux opérations de lecture (recherche et
  * lecture groupée) : ce sont les seuls POST autorisés. Tout le reste doit être un GET.
  */
-const READ_ONLY_POSTS = new Set(["/crm/v3/objects/companies/search", "/crm/v3/objects/contacts/batch/read"]);
+const READ_ONLY_POSTS = new Set(["/crm/v3/objects/companies/search", "/crm/v3/objects/contacts/search", "/crm/v3/objects/contacts/batch/read"]);
 export function assertReadOnly(method: string, path: string) {
   const m = method.toUpperCase();
   const route = path.split("?")[0];
