@@ -294,7 +294,7 @@ export function matches(v: VisitorRow, q: string): boolean {
 /** Sur une carte Leadfeeder : le Radar avait-il aussi reconnu ce visiteur, ou seulement vu une visite anonyme ? */
 export function RadarAlso({ v }: { v: VisitorRow }) {
   return v.radarToo
-    ? <span className="pill pill-radar-too" title="Le Radar l'a aussi reconnu lui-même, sur une autre visite (après Leadfeeder)">Radar aussi</span>
+    ? <span className="pill pill-radar-too" title="Le Radar l'a aussi reconnu par ses propres moyens (registre, base IP), sur une autre visite">Radar aussi</span>
     : <span className="pill pill-radar-no"
         title={`Le Radar a vu la visite sans pouvoir la nommer${v.radarSawAs ? ` (réseau : ${v.radarSawAs})` : ""} : seul Leadfeeder l'a reconnu`}>
         Pas vu par le Radar

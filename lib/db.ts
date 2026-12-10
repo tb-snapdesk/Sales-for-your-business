@@ -130,7 +130,9 @@ export function buildVisitors(
     if (foundBy === "leadfeeder") {
       for (const p of list) {
         if (companies.get(p.companyId)?.isIsp ?? true) continue;
-        if ((p.foundBy ?? "radar") === "radar" && !/leadfeeder/i.test(p.resolvedBy ?? "")) radarToo = true;
+        // Seule une reconnaissance par ses propres moyens compte : pas un navigateur ou une IP que Leadfeeder lui a appris,
+        // ni une visite d'avant le suivi (source inconnue).
+        if ((p.foundBy ?? "radar") === "radar" && p.resolvedBy && !/leadfeeder|historique|apprise/i.test(p.resolvedBy)) radarToo = true;
         if (p.foundBy === "leadfeeder" && p.netCategory && !radarSawAs) radarSawAs = CATEGORY_LABEL[p.netCategory as NetCategory] ?? null;
       }
     }
