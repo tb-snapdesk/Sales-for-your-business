@@ -43,6 +43,8 @@ export interface HubSpotApi {
   companyByUtk(utk: string): Promise<HsCompany | null>;
   /** Contact HubSpot ayant cet e-mail, et son entreprise (lecture seule). */
   contactByEmail(email: string): Promise<{ contact: HsContact; company: HsCompany | null } | null>;
+  /** E-mail du contact HubSpot portant cet identifiant (lecture seule). */
+  emailOfContact(id: string): Promise<string | null>;
 }
 
 export class HubSpotError extends Error {
@@ -241,6 +243,16 @@ function liveApi(token: string): HubSpotApi {
       return { contact, company };
     },
 
+    async emailOfContact(id) {
+      if (!/^\d{1,20}$/.test(id)) return null;
+      try {
+        const o = await hs<Obj>(`/crm/v3/objects/contacts/${id}?properties=email`);
+        return o.properties.email || null;
+      } catch {
+        return null;
+      }
+    },
+
     async companyByUtk(utk) {
       const contact = await this.contactByUtk(utk);
       if (!contact) return null;
@@ -297,6 +309,10 @@ function mockApi(): HubSpotApi {
     },
     async companyByUtk(utk) {
       return utk === "demo-utk-claire" ? companies.get("9001")! : null;
+    },
+    async emailOfContact(id) {
+      for (const list of contacts.values()) { const c = list.find((x) => x.id === id); if (c) return c.email; }
+      return null;
     },
     async contactByEmail(email) {
       for (const [id, list] of contacts) {

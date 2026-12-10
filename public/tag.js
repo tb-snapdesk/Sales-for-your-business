@@ -105,6 +105,56 @@
     } catch (e) { /* silencieux */ }
   }
 
+  // Le visiteur se déclare : e-mail saisi dans un formulaire du site, ou lien d'un e-mail (?rk=identifiant du contact).
+  var told = {};
+  function identify(field, value) {
+    value = String(value || "").trim();
+    if (!value || told[field + value]) return;
+    told[field + value] = 1;
+    var payload = { u: location.href, vid: ids().vid || null };
+    payload[field] = value;
+    if (debugIp) payload.debugIp = debugIp;
+    var body = JSON.stringify(payload);
+    try {
+      if (navigator.sendBeacon && navigator.sendBeacon(endpoint, new Blob([body], { type: "text/plain" }))) return;
+    } catch (e) { /* on tente fetch */ }
+    try {
+      fetch(endpoint, { method: "POST", body: body, keepalive: true, mode: "cors", headers: { "content-type": "text/plain" } });
+    } catch (e) { /* silencieux */ }
+  }
+  var MAIL = /^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i;
+  // Formulaires de la page
+  d.addEventListener("submit", function (e) {
+    try {
+      var f = e.target;
+      if (!f || !f.querySelectorAll) return;
+      var inputs = f.querySelectorAll("input[type=email], input[name*=mail i]");
+      for (var k = 0; k < inputs.length; k++) if (MAIL.test(inputs[k].value)) { identify("em", inputs[k].value); break; }
+    } catch (err) { /* silencieux */ }
+  }, true);
+  // Formulaires HubSpot (intégrés ou en iframe) : HubSpot prévient la page à l'envoi
+  w.addEventListener("message", function (e) {
+    try {
+      var m = e.data;
+      if (!m || m.type !== "hsFormCallback" || !/^onFormSubmit(ted)?$/.test(m.eventName)) return;
+      var data = m.data && (m.data.submissionValues || m.data);
+      var email = null;
+      if (data && data.email) email = data.email;
+      else if (data && data.length) for (var k = 0; k < data.length; k++) if (data[k] && data[k].name === "email") email = data[k].value;
+      if (MAIL.test(email || "")) identify("em", email);
+    } catch (err) { /* silencieux */ }
+  });
+  // Lien d'un e-mail : ?rk=<identifiant du contact HubSpot>, retiré de la barre d'adresse aussitôt lu
+  function linkId() {
+    var m = location.search.match(/[?&]rk=(\d{1,20})(?:&|$)/);
+    if (!m) return;
+    try {
+      var clean = location.href.replace(/([?&])rk=\d+(&|$)/, function (_, a, b) { return b ? a : ""; });
+      history.replaceState(history.state, "", clean);
+    } catch (err) { /* silencieux */ }
+    identify("rk", m[1]);
+  }
+
   var lastUrl = null;
   function pageview() {
     if (location.href === lastUrl) return;
@@ -122,6 +172,7 @@
     if (!decided) {
       decided = true;
       while (queue.length) { queue.pop(); send(); }
+      linkId();
     }
   }
 
@@ -148,4 +199,5 @@
   w.addEventListener("popstate", pageview);
 
   pageview();
+  if (decided) linkId();
 })(window, document);
