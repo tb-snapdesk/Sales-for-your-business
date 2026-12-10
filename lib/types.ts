@@ -206,6 +206,7 @@ export interface VisitorRow {
   spaces: string[]; // espaces Snapdesk consultés (fiches /bureaux-flexibles/…)
   signals: string[]; // pourquoi il est dans cette colonne, en clair
   coldCampaign: boolean; // arrivé par une campagne de notoriété
+  foundBy: "radar" | "leadfeeder" | null; // qui a identifié ce visiteur en premier (null : anonyme)
 }
 
 /** Ligne brute utilisée pour construire la liste des visiteurs. */
@@ -217,5 +218,7 @@ export interface IpHint {
 
 export interface VisitRaw {
   companyId: string; visitorId: string | null; sessionId: string | null; ip: string | null; device?: Device | null;
+  /** Qui a rattaché cette visite à une entreprise, et quand (null : visite d'avant le suivi). */
+  foundBy?: "radar" | "leadfeeder" | null; foundAt?: string | null;
   path: string; url: string; referrer: string; utmSource: string | null; utmCampaign: string | null; ts: string;
 }
