@@ -1,6 +1,7 @@
 import { getStore } from "./db";
 import { companyIdentity, enrich, personFromEmail } from "./identify";
-import { proDomain, sameOrg } from "./proof";
+import { proDomain, sameOrg, sharedNetwork } from "./proof";
+import { identifyIp } from "./enrich";
 
 /**
  * Leadfeeder (API publique v1, clé dans LEADFEEDER_API_KEY, en-tête X-Api-Key).
@@ -144,7 +145,10 @@ export async function syncLeadfeeder(days = 7): Promise<SyncReport> {
         if (m.ip) {
           report.movedPages += await store.reattributeIp(target.key, m.ip, 1, "leadfeeder");
           // IP déjà apprise pour une autre société : learnIp la marque « partagée », elle ne nomme plus personne.
-          await store.learnIp(m.ip, target.key, "Leadfeeder", person);
+          // On ne retient pas une adresse qui ne peut pas désigner une entreprise (mobile, VPN, serveur, Wi-Fi partagé…).
+          const net = await identifyIp(m.ip).catch(() => null);
+          const doubt = sharedNetwork(net?.category, `${net?.network ?? ""} ${net?.name ?? ""}`);
+          if (!doubt) await store.learnIp(m.ip, target.key, "Leadfeeder", person);
         }
       }
       // Visiteur nommé par Leadfeeder (rare) : ajouté aux contacts de la fiche.
