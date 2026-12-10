@@ -63,8 +63,26 @@ export interface ProofInput {
   companyId: string;
   company: Co;
   contacts: Person[];
-  visits: { ip: string | null; foundBy?: string | null; resolvedBy?: string | null }[];
+  visits: { ip: string | null; foundBy?: string | null; resolvedBy?: string | null; netCategory?: string | null; netName?: string | null }[];
   ipSource: (ip: string) => { source: string; manual: boolean } | null;
+}
+
+/**
+ * Adresse qui ne peut pas désigner une entreprise précise, d'après le registre et la base IP
+ * (mobile, VPN, serveur, passerelle de sécurité, Wi-Fi partagé, adresse qui change). Renvoie la raison, sinon null.
+ */
+export function sharedNetwork(category: string | null | undefined, netName: string | null | undefined): string | null {
+  const n = netName ?? "";
+  if (category === "vpn") return "un VPN";
+  if (/zscaler|netskope/i.test(n)) return "une passerelle de sécurité partagée par de nombreuses entreprises";
+  if (category === "hebergeur") return "un serveur ou une passerelle cloud, pas la connexion d'un bureau";
+  if (/wifirst|hotspot|guest/i.test(n)) return "un Wi-Fi partagé (résidence, hôtel, espace commun)";
+  if (/starlink|spacex/i.test(n)) return "une connexion satellite grand public";
+  if (!/ftt|dsl|fibre/i.test(n) && (category === "mobile" || /\bmobile\b|gprs|umts|\blte\b|\bcgn|lyca|lebara/i.test(n))) {
+    return "un réseau mobile, partagé entre de très nombreux abonnés";
+  }
+  if (/\bdyn\b|dynamic/i.test(n)) return "une box dont l'adresse change régulièrement";
+  return null;
 }
 
 export function proofOf(i: ProofInput): { proof: Proof; why: string } {
@@ -90,6 +108,11 @@ export function proofOf(i: ProofInput): { proof: Proof; why: string } {
     return { proof: "certain", why: "Adresse IP enregistrée au registre internet au nom de cette entreprise." };
   }
   if (i.visits.some((v) => v.foundBy === "leadfeeder" || /leadfeeder/i.test(v.resolvedBy ?? "")) || hints.some((h) => /leadfeeder/i.test(h.source))) {
+    const lf = i.visits.filter((v) => v.foundBy === "leadfeeder");
+    const doubts = lf.map((v) => sharedNetwork(v.netCategory, v.netName));
+    if (lf.length && doubts.every(Boolean)) {
+      return { proof: "a_verifier", why: `Nommée par Leadfeeder seul, mais l'adresse IP est ${doubts[0]} : elle ne peut pas désigner une entreprise précise.` };
+    }
     return { proof: "probable", why: "Nommée par Leadfeeder seul, d'après l'adresse IP : aucune preuve directe. Plusieurs sociétés peuvent partager cette adresse." };
   }
   return { proof: "probable", why: "Identifiée d'après l'adresse IP, avant le suivi des preuves." };
