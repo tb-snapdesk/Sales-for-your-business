@@ -181,7 +181,7 @@ export interface VisitorRow {
   companyId: string;
   companyName: string;
   isIsp: boolean;
-  people: { id: string; name: string; phone: string; email: string; jobtitle: string }[]; // contacts du Radar de l'entreprise
+  people: { id: string; name: string; phone: string; email: string; jobtitle: string; notes?: string }[]; // contacts du Radar de l'entreprise
   ipHint: IpHint | null; // ce que le Radar a appris de cette adresse IP (clic e-mail, nommage manuel…)
   domain: string | null;
   status: Status;
@@ -211,6 +211,9 @@ export interface VisitorRow {
   radarToo: boolean;
   /** Visiteurs Leadfeeder : comment le Radar voyait la visite avant (ex. « Opérateur (box, fibre) »), si connu. */
   radarSawAs: string | null;
+  /** Est-on sûr que cette entreprise a visité le site ? (voir lib/proof.ts) */
+  proof: "certain" | "probable" | "a_verifier" | null; // null : visiteur anonyme
+  proofWhy: string;
 }
 
 /** Ligne brute utilisée pour construire la liste des visiteurs. */

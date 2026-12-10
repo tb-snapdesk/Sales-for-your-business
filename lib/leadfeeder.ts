@@ -1,5 +1,6 @@
 import { getStore } from "./db";
-import { companyIdentity, enrich } from "./identify";
+import { companyIdentity, enrich, personFromEmail } from "./identify";
+import { proDomain, sameOrg } from "./proof";
 
 /**
  * Leadfeeder (API publique v1, clé dans LEADFEEDER_API_KEY, en-tête X-Api-Key).
@@ -126,22 +127,34 @@ export async function syncLeadfeeder(days = 7): Promise<SyncReport> {
       if (!chosen.length) continue;
       report.matchedVisits++;
       const person = [v.attributes.visitor?.first_name, v.attributes.visitor?.last_name].filter(Boolean).join(" ") || null;
+      // L'e-mail donné par le visiteur (formulaire) est une preuve plus forte que l'adresse IP :
+      // s'il est d'une autre société que celle devinée par Leadfeeder, c'est l'e-mail qui gagne.
+      const email = v.attributes.visitor?.email?.toLowerCase();
+      const mailDomain = proDomain(email);
+      let target = identity;
+      if (email && mailDomain) {
+        if (!sameOrg(identity.name, identity.domain, mailDomain)) {
+          target = (await personFromEmail(email, person ?? "")).identity;
+        } else if ((identity.domain ?? "").replace(/^www\./, "") !== mailDomain) {
+          await store.updateCompany(identity.key, { domain: mailDomain }); // même société, site web corrigé d'après l'e-mail
+        }
+      }
       for (const m of chosen) {
-        if (m.visitorId) report.movedPages += await store.reattribute(identity.key, m.visitorId, null, null, "leadfeeder");
+        if (m.visitorId) report.movedPages += await store.reattribute(target.key, m.visitorId, null, null, "leadfeeder");
         if (m.ip) {
-          report.movedPages += await store.reattributeIp(identity.key, m.ip, 1, "leadfeeder");
-          await store.learnIp(m.ip, identity.key, "Leadfeeder", person);
+          report.movedPages += await store.reattributeIp(target.key, m.ip, 1, "leadfeeder");
+          // IP déjà apprise pour une autre société : learnIp la marque « partagée », elle ne nomme plus personne.
+          await store.learnIp(m.ip, target.key, "Leadfeeder", person);
         }
       }
       // Visiteur nommé par Leadfeeder (rare) : ajouté aux contacts de la fiche.
-      const email = v.attributes.visitor?.email?.toLowerCase();
       if (email) {
-        const existing = await store.listContacts(identity.key);
-        if (!existing.some((k) => k.email.toLowerCase() === email)) {
-          await store.createContact(identity.key, { name: person || email, email, notes: "Visiteur identifié par Leadfeeder." });
-        }
+        const note = "Visiteur identifié par Leadfeeder (e-mail déclaré dans un formulaire).";
+        const existing = (await store.listContacts(target.key)).find((k) => k.email.toLowerCase() === email);
+        if (!existing) await store.createContact(target.key, { name: person || email, email, notes: note });
+        else if (!existing.notes) await store.updateContact(existing.id, { notes: note });
       }
-      if (await store.needsEnrichment(identity.key)) await enrich(identity).catch(() => {});
+      if (await store.needsEnrichment(target.key)) await enrich(target).catch(() => {});
     }
     if (!r.meta?.pagination?.page_count || page >= r.meta.pagination.page_count) break;
   }

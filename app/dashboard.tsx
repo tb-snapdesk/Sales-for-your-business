@@ -5,8 +5,12 @@ import { STATUSES, type CompanyRow, type PageviewRow, type Status, type VisitorR
 import HubSpotPanel from "./hubspot-panel";
 import CompanyCrm from "./company-crm";
 import EntreprisePanel from "./entreprise-panel";
-import { Reach } from "./reach";
+import { NameIp, Reach } from "./reach";
 import Board, { matches, RadarAlso } from "./board";
+import QuiAppeler from "./qui-appeler";
+import Action from "./action";
+import { classify } from "@/lib/stage";
+import type { Proof } from "@/lib/proof";
 
 const statusLabel = (s: Status) => STATUSES.find((x) => x.id === s)?.label ?? s;
 
@@ -339,6 +343,7 @@ function Detail({
   id, hubspotPortalId, onClose, onUpdated,
 }: { id: string; hubspotPortalId: string; onClose: () => void; onUpdated: (c: CompanyRow) => void }) {
   const [company, setCompany] = useState<CompanyRow | null>(null);
+  const [proof, setProof] = useState<{ proof: Proof; why: string } | null>(null);
   const [pageviews, setPageviews] = useState<PageviewRow[]>([]);
   const [draft, setDraft] = useState({ owner: "", notes: "", domain: "" });
   const [saving, setSaving] = useState(false);
@@ -351,6 +356,7 @@ function Detail({
       .then((r) => r.json())
       .then((d) => {
         setCompany(d.company);
+        setProof(d.proof ? { proof: d.proof, why: d.why } : null);
         setPageviews(d.pageviews);
         setDraft({ owner: d.company.owner, notes: d.company.notes, domain: d.company.domain ?? "" });
       });
@@ -393,19 +399,56 @@ function Detail({
 
   const lookup = company.domain || company.name;
   const sessions = groupBySession(pageviews);
+  const why = classify({
+    companyName: company.name, sessions: company.sessions, isIsp: company.isIsp, known: false, status: company.status, device: null, manual: null,
+    visits: [...pageviews].reverse().map((p) => ({ companyId: id, visitorId: p.visitorId, sessionId: null, ip: p.ip ?? null, path: p.path, url: p.url,
+      referrer: p.referrer, utmSource: p.utmSource, utmCampaign: p.utmCampaign, ts: p.ts })),
+  }).signals.filter((x) => !/Sur téléphone|Déjà contacté|pages vues|^Revenu/.test(x)).slice(0, 3);
+  const lastIp = pageviews.find((p) => p.ip)?.ip ?? null;
 
   return (
     <aside className="detail">
       <div className="detail-head">
         <div>
-          <h2>{company.name}</h2>
+          <h2>{company.isIsp ? "Visiteur anonyme" : company.name}</h2>
           <p className="muted small">
-            {[company.city, company.country].filter(Boolean).join(", ")}
-            {company.network && ` · réseau ${company.network}`}
+            {company.isIsp
+              ? `via ${company.name}${company.city ? ` · ${company.city}` : ""}`
+              : [company.headcount, company.city].filter(Boolean).join(" · ") || company.domain || ""}
+            {!company.isIsp && company.hubspotId && <span className="pill pill-hs">HubSpot{company.hsOwner ? ` · ${company.hsOwner}` : ""}</span>}
           </p>
         </div>
         <button className="close" onClick={onClose} aria-label="Fermer">×</button>
       </div>
+
+      {proof && (
+        <p className={`proof-box proof-${proof.proof}`}>
+          <b>{proof.proof === "certain" ? "✓ Entreprise confirmée" : proof.proof === "a_verifier" ? "⚠ Entreprise à vérifier" : "? Entreprise probable, non confirmée"}</b><br />
+          {proof.why}
+        </p>
+      )}
+
+      <section className="blk">
+        <h3>Pourquoi maintenant</h3>
+        <p className="why-line">{whyLine(company, pageviews)}</p>
+        {why.length > 0 && <ul className="chips">{why.map((w) => <li key={w} className="chip">{w}</li>)}</ul>}
+      </section>
+
+      {company.isIsp ? (
+        <section className="blk">
+          <h3>Qui appeler</h3>
+          <p className="small">On ne sait pas qui c&apos;est : la visite vient d&apos;une box internet ou d&apos;un téléphone, qui ne donne pas le nom de l&apos;entreprise.</p>
+          {lastIp && <NameIp ip={lastIp} onNamed={reload} />}
+        </section>
+      ) : (
+        <QuiAppeler key={crmVersion} companyId={id} companyName={company.name} domain={company.domain} confirmed={proof?.proof === "certain"}
+          onChanged={() => { setCrmVersion((v) => v + 1); refreshCompany(); }} />
+      )}
+
+      <Action companyId={id} status={company.status} onDone={() => { setCrmVersion((v) => v + 1); refreshCompany(); }} />
+
+      <details className="more">
+        <summary>Tout le détail : fiche, HubSpot, contacts, parcours sur le site</summary>
 
       <div className="stats">
         <div><ScoreBadge score={company.score} /><span>score</span></div>
@@ -486,8 +529,17 @@ function Detail({
           </div>
         ))}
       </div>
+      </details>
     </aside>
   );
+}
+
+/** « 3 visites, 12 pages · dernière il y a 2 h · arrivé par Google » */
+function whyLine(c: CompanyRow, pvs: PageviewRow[]): string {
+  const parts = [`${c.sessions} visite${c.sessions > 1 ? "s" : ""}, ${c.pageviews} page${c.pageviews > 1 ? "s" : ""}`, `dernière ${timeAgo(c.lastSeen)}`];
+  const first = [...pvs].reverse().find((p) => p.utmCampaign || p.utmSource || (p.referrer && hostOf(p.referrer) !== hostOf(p.url)));
+  if (first) parts.push(`arrivé par ${first.utmCampaign || first.utmSource || hostOf(first.referrer)}`);
+  return parts.join(" · ");
 }
 
 function hostOf(u: string) {

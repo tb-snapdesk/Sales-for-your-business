@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getStore } from "@/lib/db";
+import { companyProof, getStore } from "@/lib/db";
 import { ApolloError, searchPeople } from "@/lib/apollo";
 
 export const dynamic = "force-dynamic";
@@ -9,6 +9,10 @@ export async function POST(req: NextRequest) {
   const body = (await req.json().catch(() => ({}))) as { companyId?: string; titles?: string[] };
   const found = body.companyId ? await getStore().getCompany(body.companyId) : null;
   if (!found) return NextResponse.json({ error: "Entreprise introuvable" }, { status: 404 });
+  const pr = await companyProof(found.company.id);
+  if (pr.proof !== "certain") {
+    return NextResponse.json({ error: `Recherche Apollo bloquée : l'entreprise n'est pas confirmée. ${pr.why}` }, { status: 403 });
+  }
   const domain = found.company.domain;
   if (!domain) return NextResponse.json({ error: "Site web de l'entreprise inconnu : renseignez-le sur sa fiche." }, { status: 400 });
   const titles = (body.titles ?? []).map((t) => String(t).trim()).filter(Boolean).slice(0, 20);

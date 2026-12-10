@@ -75,7 +75,7 @@ export async function searchEntreprises(q: string): Promise<EntreprisePublique[]
   if (term.length < 2) return [];
   const url = /^\d{9}$/.test(term.replace(/\s/g, ""))
     ? `https://recherche-entreprises.api.gouv.fr/search?q=${term.replace(/\s/g, "")}&per_page=1`
-    : `https://recherche-entreprises.api.gouv.fr/search?q=${encodeURIComponent(term)}&per_page=5&etat_administratif=A`;
+    : `https://recherche-entreprises.api.gouv.fr/search?q=${encodeURIComponent(term)}&per_page=10&etat_administratif=A`;
   const res = await fetch(url, {
     headers: { accept: "application/json", "user-agent": "RadarProspects/1.0" },
     signal: AbortSignal.timeout(8000),
@@ -84,4 +84,18 @@ export async function searchEntreprises(q: string): Promise<EntreprisePublique[]
   if (!res.ok) throw new Error(`Annuaire des entreprises indisponible (${res.status})`);
   const data = (await res.json()) as { results?: unknown[] };
   return (data.results ?? []).map(toEntreprise);
+}
+
+const plain = (s: string) => searchTerm(s, null).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+  .replace(/\b(groupe|group|france|holding)\b/g, " ").replace(/[^a-z0-9]/g, "");
+
+/**
+ * La société de l'annuaire qui est sûrement la bonne : même nom exact, et une seule société active
+ * porte ce nom. En cas d'homonymes (ou de nom approchant), on ne renvoie rien plutôt qu'un dirigeant faux.
+ */
+export function verifiedEntreprise(results: EntreprisePublique[], name: string): EntreprisePublique | null {
+  const n = plain(name);
+  if (n.length < 3) return null;
+  const exact = results.filter((r) => plain(r.name) === n);
+  return exact.length === 1 ? exact[0] : null;
 }
