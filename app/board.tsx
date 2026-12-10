@@ -22,12 +22,11 @@ const deviceIcon = (d: VisitorRow["device"]) => (d === "mobile" ? "📱" : d ===
  * on peut les glisser dans une autre colonne (mémorisé dans le Radar, jamais dans HubSpot).
  * Les visiteurs venus d'une campagne de notoriété sans autre signe d'intérêt sont rangés à part.
  */
-export default function Board({ selected, onSelect }: { selected: string | null; onSelect: (companyId: string) => void }) {
+export default function Board({ selected, onSelect, query }: { selected: string | null; onSelect: (companyId: string) => void; query: string }) {
   const [rows, setRows] = useState<VisitorRow[] | null>(null);
   const [tab, setTab] = useState<"board" | "notoriete" | "archive" | "supprime">("board");
   const [hideAnon, setHideAnon] = useState(false);
   const [hideMobile, setHideMobile] = useState(false);
-  const [query, setQuery] = useState("");
   const [dragKey, setDragKey] = useState<string | null>(null);
   const [over, setOver] = useState<string | null>(null);
   const [lf, setLf] = useState<{ on: boolean; busy: boolean; msg: string }>({ on: false, busy: false, msg: "" });
@@ -50,8 +49,7 @@ export default function Board({ selected, onSelect }: { selected: string | null;
     return (rows ?? [])
       .filter((v) => !hideAnon || !v.isIsp)
       .filter((v) => !hideMobile || v.device !== "mobile")
-      .filter((v) => !q || `${v.companyName} ${v.domain ?? ""} ${v.city ?? ""} ${v.people.map((p) => p.name).join(" ")} ${v.spaces.join(" ")}`
-        .toLowerCase().includes(q));
+      .filter((v) => matches(v, q));
   }, [rows, hideAnon, hideMobile, query]);
 
   const byStage = useMemo(() => {
@@ -114,7 +112,6 @@ export default function Board({ selected, onSelect }: { selected: string | null;
           ))}
         </div>
         <div className="toolbar-right">
-          <input placeholder="Rechercher (entreprise, personne, espace…)" value={query} onChange={(e) => setQuery(e.target.value)} />
           <label className="check"><input type="checkbox" checked={hideAnon} onChange={(e) => setHideAnon(e.target.checked)} /> Masquer les anonymes</label>
           <label className="check"><input type="checkbox" checked={hideMobile} onChange={(e) => setHideMobile(e.target.checked)} /> Sans les téléphones</label>
           {lf.on && (
@@ -279,4 +276,14 @@ function CardMenu({ v, onMove }: { v: VisitorRow; onMove: (stage: Stage | null) 
       )}
     </div>
   );
+}
+
+/** Recherche plein texte sur une carte : entreprise, personnes, e-mails, téléphones, ville, espaces, campagne, pages. */
+export function matches(v: VisitorRow, q: string): boolean {
+  if (!q) return true;
+  const hay = [
+    v.isIsp ? "anonyme" : "", v.companyName, v.domain, v.city, v.dirigeant, v.hsOwner, v.source, v.lastPath,
+    ...v.people.flatMap((p) => [p.name, p.email, p.phone, p.jobtitle]), ...v.spaces, ...v.signals, v.ipHint?.person,
+  ].filter(Boolean).join(" ").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  return q.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").split(/\s+/).every((w) => hay.includes(w));
 }

@@ -253,3 +253,8 @@ input, select, textarea { font: inherit; padding: 7px 9px; border: 1px solid var
 .menu-pop button:hover { background: #f2f4f7; }
 .menu-pop button.danger { color: #b42318; }
 .menu-pop hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
+
+/* Barre de recherche en haut */
+.searchbar { display: flex; align-items: center; gap: 10px; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 8px 14px; margin-bottom: 16px; }
+.searchbar:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px #dbe4ff; }
+.searchbar input { flex: 1; border: 0; outline: 0; font: inherit; font-size: 15px; background: none; padding: 4px 0; }

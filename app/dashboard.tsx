@@ -6,7 +6,7 @@ import HubSpotPanel from "./hubspot-panel";
 import CompanyCrm from "./company-crm";
 import EntreprisePanel from "./entreprise-panel";
 import { Reach } from "./reach";
-import Board from "./board";
+import Board, { matches } from "./board";
 
 const statusLabel = (s: Status) => STATUSES.find((x) => x.id === s)?.label ?? s;
 
@@ -102,6 +102,12 @@ export default function Dashboard({ hubspotPortalId }: { hubspotPortalId: string
         </div>
       </header>
 
+      <div className="searchbar">
+        <span aria-hidden="true">🔍</span>
+        <input type="search" placeholder="Rechercher une entreprise, une personne, un e-mail, un espace, une ville…"
+          value={query} onChange={(e) => setQuery(e.target.value)} />
+      </div>
+
       <section className="kpis">
         <div className="kpi"><span className="kpi-v">{counts.week}</span><span className="kpi-l">Entreprises vues (7 j)</span></div>
         <div className="kpi"><span className="kpi-v">{counts.hot}</span><span className="kpi-l">Chaudes, pas encore contactées</span></div>
@@ -120,7 +126,7 @@ export default function Dashboard({ hubspotPortalId }: { hubspotPortalId: string
 
       {view === "tableau" ? (
         <div className="layout">
-          <Board selected={selected} onSelect={setSelected} />
+          <Board selected={selected} onSelect={setSelected} query={query} />
           {selected && (
             <Detail key={selected} id={selected} hubspotPortalId={hubspotPortalId}
               onClose={() => setSelected(null)} onUpdated={onUpdated} />
@@ -128,7 +134,7 @@ export default function Dashboard({ hubspotPortalId }: { hubspotPortalId: string
         </div>
       ) : view === "visiteurs" ? (
         <div className="layout">
-          <Visitors selected={selected} onSelect={setSelected} />
+          <Visitors selected={selected} onSelect={setSelected} query={query} />
           {selected && (
             <Detail key={selected} id={selected} hubspotPortalId={hubspotPortalId}
               onClose={() => setSelected(null)} onUpdated={onUpdated} />
@@ -147,7 +153,6 @@ export default function Dashboard({ hubspotPortalId }: { hubspotPortalId: string
           ))}
         </div>
         <div className="toolbar-right">
-          <input placeholder="Rechercher une entreprise, une ville…" value={query} onChange={(e) => setQuery(e.target.value)} />
           <label className="check">
             <input type="checkbox" checked={includeIsp} onChange={(e) => setIncludeIsp(e.target.checked)} />
             Afficher FAI / non identifiés
@@ -216,7 +221,7 @@ export default function Dashboard({ hubspotPortalId }: { hubspotPortalId: string
   );
 }
 
-function Visitors({ selected, onSelect }: { selected: string | null; onSelect: (id: string) => void }) {
+function Visitors({ selected, onSelect, query }: { selected: string | null; onSelect: (id: string) => void; query: string }) {
   const [rows, setRows] = useState<VisitorRow[] | null>(null);
   const [onlyKnown, setOnlyKnown] = useState(false);
   const [onlyBack, setOnlyBack] = useState(false);
@@ -239,7 +244,8 @@ function Visitors({ selected, onSelect }: { selected: string | null; onSelect: (
   const list = (rows ?? [])
     .filter((v) => !onlyKnown || !v.isIsp)
     .filter((v) => !onlyBack || v.sessions > 1)
-    .filter((v) => !onlyDesktop || v.device !== "mobile");
+    .filter((v) => !onlyDesktop || v.device !== "mobile")
+    .filter((v) => matches(v, query.trim()));
   const anon = (rows ?? []).filter((v) => v.isIsp);
   const anonMobile = anon.filter((v) => v.device === "mobile").length;
 
