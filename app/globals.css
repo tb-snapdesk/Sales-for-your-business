@@ -296,3 +296,10 @@ details.more > summary { cursor: pointer; color: var(--muted); font-size: 13px; 
 .proof-box { border-radius: 8px; padding: 8px 10px; font-size: 13px; margin: 10px 0 0; }
 
 pre.code { background: #f2f4f7; border-radius: 7px; padding: 10px 12px; font-size: 13px; white-space: pre-wrap; word-break: break-all; margin: 8px 0; }
+
+/* Encart « Liens pour vos e-mails » sous la recherche */
+.maillinks { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; margin-bottom: 14px; }
+.maillinks-head { margin-bottom: 6px; }
+.maillinks-row { display: flex; align-items: center; gap: 10px; padding: 4px 0; flex-wrap: wrap; }
+.maillinks-label { width: 210px; flex-shrink: 0; font-size: 13px; }
+.maillinks-row code { flex: 1; min-width: 240px; background: #f2f4f7; border-radius: 6px; padding: 5px 8px; font-size: 12px; overflow-x: auto; white-space: nowrap; }
