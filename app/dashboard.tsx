@@ -6,7 +6,7 @@ import HubSpotPanel from "./hubspot-panel";
 import CompanyCrm from "./company-crm";
 import EntreprisePanel from "./entreprise-panel";
 import { Reach } from "./reach";
-import Board, { matches } from "./board";
+import Board, { matches, RadarAlso } from "./board";
 
 const statusLabel = (s: Status) => STATUSES.find((x) => x.id === s)?.label ?? s;
 
@@ -303,6 +303,7 @@ function Visitors({ selected, onSelect, query }: { selected: string | null; onSe
                 ) : (
                   <div className="visitor-name">{v.companyName}
                     {v.foundBy === "leadfeeder" && <span className="pill pill-lf">Leadfeeder</span>}
+                    {v.foundBy === "leadfeeder" && <RadarAlso v={v} />}
                     {v.foundBy === "radar" && <span className="pill pill-radar">Radar SK</span>}
                   </div>
                 )}

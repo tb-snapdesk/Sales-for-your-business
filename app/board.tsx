@@ -185,6 +185,7 @@ function VisitorCard({
           {v.isIsp ? <span className="anon">Anonyme</span> : v.companyName}
           {v.hubspotId && <span className="pill pill-hs">HubSpot</span>}
           {v.foundBy === "leadfeeder" && <span className="pill pill-lf" title="Visiteur anonyme pour le Radar, nommé par Leadfeeder">Leadfeeder</span>}
+          {v.foundBy === "leadfeeder" && <RadarAlso v={v} />}
           {v.foundBy === "radar" && <span className="pill pill-radar" title="Identifié par le Radar lui-même, avant Leadfeeder">Radar SK</span>}
         </div>
         <span className="vcard-time" title={new Date(v.lastSeen).toLocaleString("fr-FR")}>{deviceIcon(v.device)} {timeAgo(v.lastSeen)}</span>
@@ -288,4 +289,14 @@ export function matches(v: VisitorRow, q: string): boolean {
     ...v.people.flatMap((p) => [p.name, p.email, p.phone, p.jobtitle]), ...v.spaces, ...v.signals, v.ipHint?.person,
   ].filter(Boolean).join(" ").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
   return q.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").split(/\s+/).every((w) => hay.includes(w));
+}
+
+/** Sur une carte Leadfeeder : le Radar avait-il aussi reconnu ce visiteur, ou seulement vu une visite anonyme ? */
+export function RadarAlso({ v }: { v: VisitorRow }) {
+  return v.radarToo
+    ? <span className="pill pill-radar-too" title="Le Radar l'a aussi reconnu lui-même, sur une autre visite (après Leadfeeder)">Radar aussi</span>
+    : <span className="pill pill-radar-no"
+        title={`Le Radar a vu la visite sans pouvoir la nommer${v.radarSawAs ? ` (réseau : ${v.radarSawAs})` : ""} : seul Leadfeeder l'a reconnu`}>
+        Pas vu par le Radar
+      </span>;
 }
