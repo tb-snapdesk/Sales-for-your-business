@@ -87,6 +87,9 @@ export type VisitorCompany = {
 /** Nom de la plage et de l'opérateur, tels que le registre les donne pour une adresse anonyme. */
 const netNameOf = (idt: IpIdentity) => (idt.isIsp ? [idt.network, idt.name].filter(Boolean).join(" · ") || null : null);
 
+/** Une adresse apprise nomme l'entreprise pendant 90 jours après sa dernière visite : chaque retour remet le compteur à zéro. Les lignes ne sont jamais effacées. */
+export const IP_MEMORY_DAYS = 90;
+
 export const SHARED_IP_NETWORK = /mobile|gprs|umts|lte|cgn|3g|4g|5g/i;
 
 /** Regroupe les pages vues par visiteur : cookie visiteur, sinon IP, sinon entreprise + jour. */
@@ -461,7 +464,8 @@ function pgStore(url: string): Store {
       await migrate();
       const [r] = await sql.query(
         `select c.*, n.source as learned_from from ip_names n join companies c on c.id = n.company_id
-         where n.ip = $1 and not n.shared and not c.is_isp and (n.manual or n.learned_at > now() - interval '90 days')`, [ip]);
+         where n.ip = $1 and not n.shared and not c.is_isp and (n.manual or n.learned_at > now() - make_interval(days => $2))`, [ip, IP_MEMORY_DAYS]);
+      if (r) await sql.query(`update ip_names set learned_at = now() where ip = $1`, [ip]); // elle revient : 90 jours de plus
       return r ? { key: r.id, name: r.name, domain: r.domain, network: r.network, country: r.country, isIsp: false,
         source: r.learned_from === "Leadfeeder" ? "IP apprise (Leadfeeder)" : "IP apprise" } : null;
     },
@@ -775,7 +779,8 @@ function memoryStore(): Store {
     },
     async companyForIp(ip) {
       const n = ipNames.get(ip);
-      const c = n && !n.shared && (n.manual || Date.now() - n.at < 90 * 86_400_000) ? companies.get(n.companyId) : undefined;
+      const c = n && !n.shared && (n.manual || Date.now() - n.at < IP_MEMORY_DAYS * 86_400_000) ? companies.get(n.companyId) : undefined;
+      if (n && c && !c.isIsp) n.at = Date.now(); // elle revient : 90 jours de plus
       return c && !c.isIsp ? { key: c.id, name: c.name, domain: c.domain, network: c.network, country: c.country, isIsp: false, source: "IP apprise" } : null;
     },
     async reattributeIp(companyId, ip, days, by = "radar") {
