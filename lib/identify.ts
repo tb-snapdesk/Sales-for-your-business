@@ -1,5 +1,5 @@
-import { getStore } from "./db";
-import { normalizeKey } from "./enrich";
+import { getStore, SHARED_IP_NETWORK } from "./db";
+import { identifyIp, normalizeKey } from "./enrich";
 import { searchEntreprises, searchTerm, verifiedEntreprise } from "./entreprises";
 import { proDomain, sameOrg } from "./proof";
 import { hubspot } from "./hubspot-server";
@@ -122,4 +122,33 @@ export async function personFromEmail(rawEmail: string, nameHint = ""): Promise<
     hubspotId: hsHit?.contact.id ?? null, notes: "",
   });
   return { identity, contact };
+}
+
+/**
+ * Visiteur déclaré : preuve directe (formulaire du site, lien d'un e-mail portant l'identifiant du contact).
+ * Ses visites passent sous son entreprise, il est ajouté aux contacts du Radar, et si son IP est une box
+ * (pas la 4G, pas un serveur, pas un VPN) le Radar retient que c'est celle de son entreprise : ses collègues
+ * seront reconnus sans rien remplir. HubSpot est seulement lu.
+ */
+export async function declared(em: string | null, rk: string | null, visitorId: string | null, ip: string, link = !em) {
+  const viaLink = link;
+  let email = em;
+  if (!email && rk) email = (await hubspot()?.emailOfContact(rk))?.toLowerCase() ?? null;
+  if (!email || !/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(email)) return;
+  const how = viaLink ? "lien d'un e-mail" : "formulaire du site";
+  const store = getStore();
+  const { identity, contact } = await personFromEmail(email);
+  if (!contact.notes) {
+    await store.updateContact(contact.id, { notes: viaLink ? "Reconnu par le lien d'un e-mail." : "E-mail déclaré dans un formulaire du site." });
+  }
+  await store.claimVisit(identity.key, visitorId, ip || null, how);
+  // Adresse e-mail personnelle (Gmail…) : on connaît la personne, pas son entreprise ; son IP n'apprend rien.
+  const pro = !WEBMAIL.test(email.split("@")[1]);
+  const net = ip ? await identifyIp(ip) : null;
+  const box = !!net?.isIsp && !SHARED_IP_NETWORK.test(`${net.network ?? ""} ${net.name}`) && !["mobile", "hebergeur", "vpn"].includes(net.category ?? "");
+  if (pro && ip && box) {
+    await store.learnIp(ip, identity.key, how, contact.name); // marquée « partagée » si une autre société s'y déclare
+    await store.reattributeIp(identity.key, ip, 7);
+  }
+  if (await store.needsEnrichment(identity.key)) await enrich(identity);
 }

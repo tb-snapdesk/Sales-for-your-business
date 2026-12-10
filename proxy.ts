@@ -21,5 +21,5 @@ export function proxy(req: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/((?!api/collect|api/mailjet|tag\\.js|demo\\.html|_next/static|favicon).*)"],
+  matcher: ["/((?!r$|r\\?|api/collect|api/mailjet|tag\\.js|demo\\.html|_next/static|favicon).*)"],
 };
