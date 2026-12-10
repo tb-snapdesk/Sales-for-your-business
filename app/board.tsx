@@ -30,10 +30,12 @@ export default function Board({ selected, onSelect, query }: { selected: string 
   const [dragKey, setDragKey] = useState<string | null>(null);
   const [over, setOver] = useState<string | null>(null);
   const [lf, setLf] = useState<{ on: boolean; busy: boolean; msg: string }>({ on: false, busy: false, msg: "" });
+  const [traffic, setTraffic] = useState<{ visitors: number; pageviews: number; hidden: number; minPages: number } | null>(null);
 
   const load = useCallback(
     () => fetch("/api/visitors", { cache: "no-store" }).then((r) => r.json()).then((d) => {
       setRows(d.visitors ?? []);
+      setTraffic(d.traffic ?? null);
       setLf((x) => ({ ...x, on: !!d.leadfeeder }));
     }),
     [],
@@ -144,6 +146,12 @@ export default function Board({ selected, onSelect, query }: { selected: string 
         </div>
       </section>
       {lf.msg && <p className="small" style={{ margin: "0 0 8px" }}>{lf.msg}</p>}
+      {traffic && (
+        <p className="muted small" style={{ margin: "0 0 8px" }}>
+          90 derniers jours : <b>{traffic.visitors}</b> visiteurs, <b>{traffic.pageviews}</b> pages vues.{" "}
+          {traffic.hidden > 0 && <>Dont <b>{traffic.hidden}</b> anonymes de moins de {traffic.minPages} pages, comptés ici mais sans fiche.</>}
+        </p>
+      )}
       {rows === null && <p className="muted">Chargement…</p>}
 
       {rows !== null && tab === "board" && (
