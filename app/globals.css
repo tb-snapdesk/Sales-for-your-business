@@ -294,3 +294,5 @@ details.more > summary { cursor: pointer; color: var(--muted); font-size: 13px; 
 .proof-probable { background: #f2f4f7; color: #475467; }
 .proof-a_verifier { background: #fff4e5; color: #b54708; }
 .proof-box { border-radius: 8px; padding: 8px 10px; font-size: 13px; margin: 10px 0 0; }
+
+pre.code { background: #f2f4f7; border-radius: 7px; padding: 10px 12px; font-size: 13px; white-space: pre-wrap; word-break: break-all; margin: 8px 0; }

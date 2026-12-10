@@ -2,7 +2,7 @@ import { NextRequest } from "next/server";
 import { after } from "next/server";
 import { getStore, SHARED_IP_NETWORK } from "@/lib/db";
 import { deviceOf, identifyIp, isBot, normalizeKey } from "@/lib/enrich";
-import { enrich, personFromEmail, WEBMAIL } from "@/lib/identify";
+import { declared, enrich, WEBMAIL } from "@/lib/identify";
 import { hubspot } from "@/lib/hubspot-server";
 import type { IpIdentity } from "@/lib/types";
 import type { HsContact } from "@/lib/hubspot";
@@ -172,32 +172,4 @@ async function fromHubSpot(utk: string) {
   }
   utkCache.set(utk, { at: Date.now(), value });
   return value;
-}
-
-
-/**
- * Visiteur déclaré : preuve directe. Ses visites passent sous son entreprise, il est ajouté aux contacts
- * du Radar, et si son IP est une box (pas la 4G, pas un réseau partagé) le Radar retient que c'est celle
- * de son entreprise : ses collègues seront reconnus sans rien remplir. HubSpot est seulement lu.
- */
-async function declared(em: string | null, rk: string | null, visitorId: string | null, ip: string) {
-  const viaLink = !em;
-  let email = em;
-  if (!email && rk) email = (await hubspot()?.emailOfContact(rk))?.toLowerCase() ?? null;
-  if (!email || !/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(email)) return;
-  const how = viaLink ? "lien d'un e-mail" : "formulaire du site";
-  const store = getStore();
-  const { identity, contact } = await personFromEmail(email);
-  if (!contact.notes) {
-    await store.updateContact(contact.id, { notes: viaLink ? "Reconnu par le lien d'un e-mail." : "E-mail déclaré dans un formulaire du site." });
-  }
-  await store.claimVisit(identity.key, visitorId, ip || null, how);
-  // Adresse e-mail personnelle (Gmail…) : on connaît la personne, pas son entreprise ; son IP n'apprend rien.
-  const pro = !WEBMAIL.test(email.split("@")[1]);
-  const net = ip ? await identifyIp(ip) : null;
-  if (pro && ip && net?.isIsp && !SHARED_IP_NETWORK.test(`${net.network ?? ""} ${net.name}`)) {
-    await store.learnIp(ip, identity.key, how, contact.name); // marquée « partagée » si une autre société s'y déclare
-    await store.reattributeIp(identity.key, ip, 7);
-  }
-  if (await store.needsEnrichment(identity.key)) await enrich(identity);
 }
