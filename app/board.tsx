@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { HIDDEN_STAGES, STAGES, type Stage, type VisitorRow } from "@/lib/types";
 import { NameIp } from "./reach";
 
@@ -24,7 +24,7 @@ const deviceIcon = (d: VisitorRow["device"]) => (d === "mobile" ? "📱" : d ===
  */
 export default function Board({ selected, onSelect }: { selected: string | null; onSelect: (companyId: string) => void }) {
   const [rows, setRows] = useState<VisitorRow[] | null>(null);
-  const [tab, setTab] = useState<"board" | "notoriete" | "archive">("board");
+  const [tab, setTab] = useState<"board" | "notoriete" | "archive" | "supprime">("board");
   const [hideAnon, setHideAnon] = useState(false);
   const [hideMobile, setHideMobile] = useState(false);
   const [query, setQuery] = useState("");
@@ -87,6 +87,7 @@ export default function Board({ selected, onSelect }: { selected: string | null;
   const card = (v: VisitorRow) => (
     <VisitorCard key={v.key} v={v} selected={selected === v.companyId} onOpen={() => onSelect(v.companyId)} onNamed={load}
       onReset={v.stageManual ? () => move(v.key, null) : undefined}
+      onMove={(stage) => move(v.key, stage)}
       onDragStart={(e) => { e.dataTransfer.setData("text/plain", v.key); e.dataTransfer.effectAllowed = "move"; setDragKey(v.key); }}
       onDragEnd={() => { setDragKey(null); setOver(null); }} dragging={dragKey === v.key} />
   );
@@ -105,7 +106,9 @@ export default function Board({ selected, onSelect }: { selected: string | null;
               onClick={() => setTab(s.id)} {...dropProps(s.id)}
               title={s.id === "notoriete"
                 ? "Venus d'une campagne de notoriété (vidéo) sans autre signe d'intérêt. Ils remontent dans le tableau dès qu'ils reviennent ou regardent un espace."
-                : "Cartes rangées à la main (pas intéressés, hors cible…). Glissez une carte ici pour l'archiver."}>
+                : s.id === "supprime"
+                  ? "Cartes supprimées du tableau. Les visites restent enregistrées ; une carte peut être restaurée depuis son menu « … »."
+                  : "Cartes rangées à la main (pas intéressés, hors cible…). Glissez une carte ici pour l'archiver."}>
               {s.label} <span className="n">{hiddenCount(s.id)}</span>
             </button>
           ))}
@@ -167,9 +170,10 @@ export default function Board({ selected, onSelect }: { selected: string | null;
 }
 
 function VisitorCard({
-  v, selected, onOpen, onNamed, onReset, onDragStart, onDragEnd, dragging,
+  v, selected, onOpen, onNamed, onReset, onMove, onDragStart, onDragEnd, dragging,
 }: {
   v: VisitorRow; selected: boolean; onOpen: () => void; onNamed: () => void; onReset?: () => void;
+  onMove: (stage: Stage | null) => void;
   onDragStart: (e: React.DragEvent) => void; onDragEnd: () => void; dragging: boolean;
 }) {
   const person = v.people.find((p) => p.phone || p.email) ?? v.people[0];
@@ -185,6 +189,7 @@ function VisitorCard({
           {v.hubspotId && <span className="pill pill-hs">HubSpot</span>}
         </div>
         <span className="vcard-time" title={new Date(v.lastSeen).toLocaleString("fr-FR")}>{deviceIcon(v.device)} {timeAgo(v.lastSeen)}</span>
+        <CardMenu v={v} onMove={onMove} />
       </div>
       <div className="vcard-sub">
         {v.isIsp ? `via ${v.companyName}${v.city ? ` · ${v.city}` : ""}` : [v.headcount, v.city].filter(Boolean).join(" · ") || v.domain || "entreprise identifiée"}
@@ -232,4 +237,46 @@ function chipClass(s: string): string {
   if (/vidéo/.test(s)) return "chip chip-video";
   if (/Pub|Quartier/.test(s)) return "chip chip-warm";
   return "chip";
+}
+
+/** Menu « … » en haut à droite d'une carte : supprimer, archiver, déplacer, restaurer. */
+function CardMenu({ v, onMove }: { v: VisitorRow; onMove: (stage: Stage | null) => void }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
+    document.addEventListener("mousedown", close);
+    return () => document.removeEventListener("mousedown", close);
+  }, [open]);
+  const act = (e: React.MouseEvent, stage: Stage | null) => {
+    e.stopPropagation();
+    setOpen(false);
+    onMove(stage);
+  };
+  const inBin = v.stage === "supprime";
+  return (
+    <div className="vcard-menu" ref={ref} onClick={(e) => e.stopPropagation()}>
+      <button className="vcard-dots" aria-label="Actions sur la carte" title="Actions" onClick={() => setOpen((o) => !o)}>⋯</button>
+      {open && (
+        <div className="menu-pop" role="menu">
+          {inBin ? (
+            <button role="menuitem" onClick={(e) => act(e, null)}>Restaurer la carte</button>
+          ) : (
+            <>
+              {STAGES.filter((s) => s.id !== v.stage).map((s) => (
+                <button key={s.id} role="menuitem" onClick={(e) => act(e, s.id)}>Déplacer vers « {s.label} »</button>
+              ))}
+              {v.stage !== "archive" && <button role="menuitem" onClick={(e) => act(e, "archive")}>Archiver</button>}
+              <hr />
+              <button role="menuitem" className="danger"
+                onClick={(e) => { if (confirm("Supprimer cette carte du tableau ? Elle part dans la corbeille, d'où vous pourrez la restaurer.")) act(e, "supprime"); else e.stopPropagation(); }}>
+                Supprimer la carte
+              </button>
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  );
 }

@@ -245,3 +245,11 @@ input, select, textarea { font: inherit; padding: 7px 9px; border: 1px solid var
 .ip-test { display: flex; gap: 8px; margin-bottom: 8px; }
 .ip-test input { padding: 7px 10px; border: 1px solid #d0d5dd; border-radius: 7px; font: inherit; width: 240px; }
 .cascade { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px 12px 12px 32px; line-height: 1.7; }
+.vcard-menu { position: relative; margin-left: 2px; }
+.vcard-dots { border: 0; background: none; cursor: pointer; color: var(--muted); font-size: 16px; line-height: 1; padding: 0 4px; border-radius: 5px; }
+.vcard-dots:hover { background: var(--cold-bg); color: var(--text); }
+.menu-pop { position: absolute; right: 0; top: 20px; z-index: 20; background: #fff; border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 24px rgba(16,24,40,.12); padding: 4px; min-width: 210px; display: flex; flex-direction: column; }
+.menu-pop button { text-align: left; border: 0; background: none; padding: 7px 10px; border-radius: 6px; cursor: pointer; font: inherit; font-size: 12.5px; }
+.menu-pop button:hover { background: #f2f4f7; }
+.menu-pop button.danger { color: #b42318; }
+.menu-pop hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
