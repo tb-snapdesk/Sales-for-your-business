@@ -170,6 +170,7 @@ export const STAGES = [
 export const HIDDEN_STAGES = [
   { id: "notoriete", label: "Notoriété (vidéo UGC)" },
   { id: "archive", label: "Archivés" },
+  { id: "supprime", label: "Corbeille" },
 ] as const;
 export type Stage = (typeof STAGES)[number]["id"] | (typeof HIDDEN_STAGES)[number]["id"];
 export const ALL_STAGE_IDS: readonly string[] = [...STAGES, ...HIDDEN_STAGES].map((s) => s.id);
