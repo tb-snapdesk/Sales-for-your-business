@@ -40,7 +40,7 @@ export interface Store {
   /** Entreprise (hors FAI) à laquelle ce navigateur a déjà été rattaché, s'il y en a une. */
   knownCompanyFor(visitorId: string | null, hubspotutk: string | null, ip?: string | null): Promise<IpIdentity | null>;
   /** Rattache à cette entreprise les visites passées du même navigateur (ou de la même IP fixe) restées sous un FAI. */
-  reattribute(companyId: string, visitorId: string | null, hubspotutk: string | null, ip?: string | null): Promise<number>;
+  reattribute(companyId: string, visitorId: string | null, hubspotutk: string | null, ip?: string | null, by?: FoundBy): Promise<number>;
   /** Enrichissement automatique (HubSpot lu, annuaire public) : enregistré dans le Radar. */
   needsEnrichment(id: string): Promise<boolean>;
   /** complete = false : une source a échoué, on réessaiera à la prochaine visite. */
@@ -53,7 +53,7 @@ export interface Store {
   /** Entreprise apprise pour cette IP (90 jours, sans limite si nommée à la main). */
   companyForIp(ip: string): Promise<IpIdentity | null>;
   /** Passe sous cette entreprise les visites anonymes venues de cette IP (days = null : toutes). */
-  reattributeIp(companyId: string, ip: string, days: number | null): Promise<number>;
+  reattributeIp(companyId: string, ip: string, days: number | null, by?: FoundBy): Promise<number>;
   ensureCompany(identity: IpIdentity): Promise<void>;
   contactByEmail(email: string): Promise<Contact | null>;
 
@@ -66,6 +66,10 @@ export interface Store {
   /** Colonne choisie à la main pour un visiteur (null : retour au classement automatique). */
   setVisitorStage(key: string, stage: Stage | null): Promise<void>;
 }
+
+/** Qui a identifié une visite : le Radar lui-même, ou Leadfeeder (visite anonyme nommée par Leadfeeder). */
+export type FoundBy = "radar" | "leadfeeder";
+const foundByOf = (source: string): FoundBy => (/leadfeeder/i.test(source) ? "leadfeeder" : "radar");
 
 export type VisitorCompany = {
   name: string; isIsp: boolean; city: string | null; domain: string | null; status: Status; hubspotId: string | null;
@@ -108,8 +112,19 @@ export function buildVisitors(
       companyName: c?.name ?? "", visits: list, sessions, isIsp, known: !isIsp && (!!c?.hubspotId || ppl.length > 0),
       status: isIsp ? "nouveau" : c?.status ?? "nouveau", device, manual,
     });
+    // Qui l'a trouvé en premier : la plus ancienne identification parmi ses visites.
+    let foundBy: VisitorRow["foundBy"] = null;
+    if (!isIsp) {
+      let first = "";
+      for (const p of list) {
+        if (companies.get(p.companyId)?.isIsp ?? true) continue; // visite restée anonyme
+        const at = p.foundAt ?? p.ts;
+        const by = p.foundBy ?? "radar"; // visites d'avant le suivi : enregistrées déjà identifiées par le Radar
+        if (!first || at < first) { first = at; foundBy = by; }
+      }
+    }
     out.push({
-      ...cls, stageManual: !!manual,
+      ...cls, stageManual: !!manual, foundBy,
       key, companyId: last.companyId, companyName: c?.name ?? last.companyId, isIsp: c?.isIsp ?? true,
       people: ppl,
       ipHint: ipHints.get([...list].reverse().find((p) => p.ip)?.ip ?? "") ?? null,
@@ -231,6 +246,9 @@ const SCHEMA = [
   // Mesure : quelle couche a identifié la visite (registre, base IP, cookie HubSpot…) et type de réseau.
   `alter table pageviews add column if not exists resolved_by text`,
   `alter table pageviews add column if not exists net_category text`,
+  // Qui a identifié la visite en premier (radar | leadfeeder) et quand : badge sur les cartes.
+  `alter table pageviews add column if not exists found_by text`,
+  `alter table pageviews add column if not exists found_at timestamptz`,
   `create table if not exists settings (key text primary key, value text, updated_at timestamptz not null default now())`,
   // Colonne du tableau choisie à la main par un commercial (sinon : classement automatique).
   `create table if not exists visitor_stages (key text primary key, stage text not null, updated_at timestamptz not null default now())`,
@@ -320,11 +338,11 @@ function pgStore(url: string): Store {
         [idt.key, idt.name, idt.domain, idt.network, hit.country ?? idt.country, hit.city, idt.isIsp, hit.ts],
       );
       await sql.query(
-        `insert into pageviews (company_id, visitor_id, session_id, url, path, title, referrer, utm_source, utm_medium, utm_campaign, hubspotutk, ip, ts, device, ga_client_id, resolved_by, net_category)
-         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
+        `insert into pageviews (company_id, visitor_id, session_id, url, path, title, referrer, utm_source, utm_medium, utm_campaign, hubspotutk, ip, ts, device, ga_client_id, resolved_by, net_category, found_by, found_at)
+         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,case when $18::text is null then null else $13::timestamptz end)`,
         [idt.key, hit.visitorId, hit.sessionId, hit.url, hit.path, hit.title, hit.referrer,
          hit.utmSource, hit.utmMedium, hit.utmCampaign, hit.hubspotutk, hit.ip, hit.ts, hit.device, hit.gaClientId,
-         idt.source, idt.category ?? null],
+         idt.source, idt.category ?? null, idt.isIsp ? null : foundByOf(idt.source)],
       );
       // Effacement des IP trop anciennes (une fois de temps en temps suffit).
       if (Math.random() < 0.05) {
@@ -334,7 +352,7 @@ function pgStore(url: string): Store {
     async listVisitors(since) {
       await migrate();
       const [rows, comps, ppl, ips, stg] = await Promise.all([
-        sql.query(`select company_id, visitor_id, session_id, ip, device, path, url, referrer, utm_source, utm_campaign, ts
+        sql.query(`select company_id, visitor_id, session_id, ip, device, path, url, referrer, utm_source, utm_campaign, ts, found_by, found_at
                    from pageviews where ts > coalesce($1::timestamptz, now() - interval '90 days') order by ts desc limit 20000`,
                   [since ? since.toISOString() : null]),
         sql.query(`select id, name, is_isp, city, domain, status, hubspot_id, hs_owner, hs_lifecycle, headcount, dirigeant from companies`),
@@ -345,6 +363,7 @@ function pgStore(url: string): Store {
       const raw: VisitRaw[] = rows.map((r) => ({
         companyId: r.company_id, visitorId: r.visitor_id, sessionId: r.session_id, ip: r.ip, device: r.device, path: r.path, url: r.url,
         referrer: r.referrer, utmSource: r.utm_source, utmCampaign: r.utm_campaign, ts: new Date(r.ts).toISOString(),
+        foundBy: r.found_by, foundAt: r.found_at ? new Date(r.found_at).toISOString() : null,
       }));
       const people = new Map<string, VisitorRow["people"]>();
       for (const k of ppl) {
@@ -376,15 +395,15 @@ function pgStore(url: string): Store {
          order by p.ts desc limit 1`, [visitorId, hubspotutk, ip ?? null]);
       return r ? { key: r.id, name: r.name, domain: r.domain, network: r.network, country: r.country, isIsp: false, source: "historique" } : null;
     },
-    async reattribute(companyId, visitorId, hubspotutk, ip) {
+    async reattribute(companyId, visitorId, hubspotutk, ip, by = "radar") {
       if (!visitorId && !hubspotutk && !ip) return 0;
       await migrate();
       const rows = await sql.query(
-        `update pageviews p set company_id = $1 from companies c
+        `update pageviews p set company_id = $1, found_by = $6, found_at = now() from companies c
          where c.id = p.company_id and c.is_isp and p.company_id <> $1
            and ((p.visitor_id is not null and p.visitor_id = $2) or (p.hubspotutk is not null and p.hubspotutk = $3)
              or ($4::text is not null and p.ip = $4 and p.ts > now() - interval '7 days' and coalesce(c.network, '') !~* $5))
-         returning p.id`, [companyId, visitorId, hubspotutk, ip ?? null, SHARED_IP_NETWORK.source]);
+         returning p.id`, [companyId, visitorId, hubspotutk, ip ?? null, SHARED_IP_NETWORK.source, by]);
       if (rows.length) {
         await sql.query(`update companies set first_seen = least(first_seen, (select min(ts) from pageviews where company_id = $1)) where id = $1`, [companyId]);
       }
@@ -411,16 +430,17 @@ function pgStore(url: string): Store {
     async companyForIp(ip) {
       await migrate();
       const [r] = await sql.query(
-        `select c.* from ip_names n join companies c on c.id = n.company_id
+        `select c.*, n.source as learned_from from ip_names n join companies c on c.id = n.company_id
          where n.ip = $1 and not n.shared and not c.is_isp and (n.manual or n.learned_at > now() - interval '90 days')`, [ip]);
-      return r ? { key: r.id, name: r.name, domain: r.domain, network: r.network, country: r.country, isIsp: false, source: "IP apprise" } : null;
+      return r ? { key: r.id, name: r.name, domain: r.domain, network: r.network, country: r.country, isIsp: false,
+        source: r.learned_from === "Leadfeeder" ? "IP apprise (Leadfeeder)" : "IP apprise" } : null;
     },
-    async reattributeIp(companyId, ip, days) {
+    async reattributeIp(companyId, ip, days, by = "radar") {
       await migrate();
       const rows = await sql.query(
-        `update pageviews p set company_id = $1 from companies c
+        `update pageviews p set company_id = $1, found_by = $4, found_at = now() from companies c
          where c.id = p.company_id and c.is_isp and p.ip = $2 and ($3::int is null or p.ts > now() - make_interval(days => $3::int))
-         returning p.id`, [companyId, ip, days]);
+         returning p.id`, [companyId, ip, days, by]);
       if (rows.length) {
         await sql.query(`update companies set first_seen = least(first_seen, (select min(ts) from pageviews where company_id = $1)),
           last_seen = greatest(last_seen, (select max(ts) from pageviews where company_id = $1)) where id = $1`, [companyId]);
@@ -618,7 +638,7 @@ function toActivity(r: any): Activity {
 /* ------------------------------------------------------------------ */
 
 type MemCompany = Omit<CompanyRow, "pageviews" | "sessions" | "keyPageviews" | "score" | "contacts" | "nextFollowUp">;
-interface MemPv extends PageviewRow { companyId: string; sessionId: string | null }
+interface MemPv extends PageviewRow { companyId: string; sessionId: string | null; foundBy?: FoundBy | null; foundAt?: string | null }
 
 function memoryStore(): Store {
   const companies = new Map<string, MemCompany>();
@@ -673,6 +693,7 @@ function memoryStore(): Store {
         id: String(pvs.length + 1), companyId: idt.key, sessionId: hit.sessionId, url: hit.url, path: hit.path,
         title: hit.title, referrer: hit.referrer, visitorId: hit.visitorId, utmSource: hit.utmSource,
         utmCampaign: hit.utmCampaign, hubspotutk: hit.hubspotutk, ip: hit.ip, device: hit.device, gaClientId: hit.gaClientId, ts,
+        foundBy: idt.isIsp ? null : foundByOf(idt.source), foundAt: idt.isIsp ? null : ts,
       });
     },
     async claimDigest(day) {
@@ -713,11 +734,13 @@ function memoryStore(): Store {
       const c = n && !n.shared && (n.manual || Date.now() - n.at < 90 * 86_400_000) ? companies.get(n.companyId) : undefined;
       return c && !c.isIsp ? { key: c.id, name: c.name, domain: c.domain, network: c.network, country: c.country, isIsp: false, source: "IP apprise" } : null;
     },
-    async reattributeIp(companyId, ip, days) {
+    async reattributeIp(companyId, ip, days, by = "radar") {
       let n = 0;
       const since = days === null ? 0 : Date.now() - days * 86_400_000;
       for (const p of pvs) {
-        if (p.ip === ip && p.companyId !== companyId && companies.get(p.companyId)?.isIsp && new Date(p.ts).getTime() > since) { p.companyId = companyId; n++; }
+        if (p.ip === ip && p.companyId !== companyId && companies.get(p.companyId)?.isIsp && new Date(p.ts).getTime() > since) {
+          p.companyId = companyId; p.foundBy = by; p.foundAt = new Date().toISOString(); n++;
+        }
       }
       const c = companies.get(companyId);
       for (const p of pvs) if (c && p.companyId === companyId) {
@@ -779,14 +802,16 @@ function memoryStore(): Store {
       const c = p && companies.get(p.companyId);
       return c ? { key: c.id, name: c.name, domain: c.domain, network: c.network, country: c.country, isIsp: false, source: "historique" } : null;
     },
-    async reattribute(companyId, visitorId, hubspotutk, ip) {
+    async reattribute(companyId, visitorId, hubspotutk, ip, by = "radar") {
       let n = 0;
       const recent = Date.now() - 7 * 86_400_000;
       for (const p of pvs) {
         const from = companies.get(p.companyId);
         const same = (!!visitorId && p.visitorId === visitorId) || (!!hubspotutk && p.hubspotutk === hubspotutk)
           || (!!ip && p.ip === ip && new Date(p.ts).getTime() > recent && !SHARED_IP_NETWORK.test(from?.network ?? ""));
-        if (same && p.companyId !== companyId && companies.get(p.companyId)?.isIsp) { p.companyId = companyId; n++; }
+        if (same && p.companyId !== companyId && companies.get(p.companyId)?.isIsp) {
+          p.companyId = companyId; p.foundBy = by; p.foundAt = new Date().toISOString(); n++;
+        }
       }
       return n;
     },

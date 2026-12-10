@@ -184,6 +184,8 @@ function VisitorCard({
         <div className="vcard-name">
           {v.isIsp ? <span className="anon">Anonyme</span> : v.companyName}
           {v.hubspotId && <span className="pill pill-hs">HubSpot</span>}
+          {v.foundBy === "leadfeeder" && <span className="pill pill-lf" title="Visiteur anonyme pour le Radar, nommé par Leadfeeder">Leadfeeder</span>}
+          {v.foundBy === "radar" && <span className="pill pill-radar" title="Identifié par le Radar lui-même, avant Leadfeeder">Radar SK</span>}
         </div>
         <span className="vcard-time" title={new Date(v.lastSeen).toLocaleString("fr-FR")}>{deviceIcon(v.device)} {timeAgo(v.lastSeen)}</span>
         <CardMenu v={v} onMove={onMove} />

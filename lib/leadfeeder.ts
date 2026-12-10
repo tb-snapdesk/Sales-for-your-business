@@ -127,9 +127,9 @@ export async function syncLeadfeeder(days = 7): Promise<SyncReport> {
       report.matchedVisits++;
       const person = [v.attributes.visitor?.first_name, v.attributes.visitor?.last_name].filter(Boolean).join(" ") || null;
       for (const m of chosen) {
-        if (m.visitorId) report.movedPages += await store.reattribute(identity.key, m.visitorId, null, null);
+        if (m.visitorId) report.movedPages += await store.reattribute(identity.key, m.visitorId, null, null, "leadfeeder");
         if (m.ip) {
-          report.movedPages += await store.reattributeIp(identity.key, m.ip, 1);
+          report.movedPages += await store.reattributeIp(identity.key, m.ip, 1, "leadfeeder");
           await store.learnIp(m.ip, identity.key, "Leadfeeder", person);
         }
       }

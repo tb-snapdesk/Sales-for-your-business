@@ -301,7 +301,10 @@ function Visitors({ selected, onSelect, query }: { selected: string | null; onSe
                 {v.isIsp ? (
                   <div className="anon">Anonyme</div>
                 ) : (
-                  <div className="visitor-name">{v.companyName}</div>
+                  <div className="visitor-name">{v.companyName}
+                    {v.foundBy === "leadfeeder" && <span className="pill pill-lf">Leadfeeder</span>}
+                    {v.foundBy === "radar" && <span className="pill pill-radar">Radar SK</span>}
+                  </div>
                 )}
                 {v.ipHint?.person && !v.isIsp && (
                   <div className="small">probablement <b>{v.ipHint.person}</b> <span className="muted">({v.ipHint.source})</span></div>
