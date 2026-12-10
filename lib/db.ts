@@ -84,6 +84,9 @@ export type VisitorCompany = {
 };
 
 /** Réseaux mobiles (IP partagées entre des milliers d'abonnés) : on ne s'en sert jamais pour reconnaître quelqu'un. */
+/** Nom de la plage et de l'opérateur, tels que le registre les donne pour une adresse anonyme. */
+const netNameOf = (idt: IpIdentity) => (idt.isIsp ? [idt.network, idt.name].filter(Boolean).join(" · ") || null : null);
+
 export const SHARED_IP_NETWORK = /mobile|gprs|umts|lte|cgn|3g|4g|5g/i;
 
 /** Regroupe les pages vues par visiteur : cookie visiteur, sinon IP, sinon entreprise + jour. */
@@ -270,6 +273,8 @@ const SCHEMA = [
   // Mesure : quelle couche a identifié la visite (registre, base IP, cookie HubSpot…) et type de réseau.
   `alter table pageviews add column if not exists resolved_by text`,
   `alter table pageviews add column if not exists net_category text`,
+  // Ce que le registre dit de l'adresse (nom de la plage, opérateur) : sert à contrôler les noms donnés par Leadfeeder.
+  `alter table pageviews add column if not exists net_name text`,
   // Qui a identifié la visite en premier (radar | leadfeeder) et quand : badge sur les cartes.
   `alter table pageviews add column if not exists found_by text`,
   `alter table pageviews add column if not exists found_at timestamptz`,
@@ -362,11 +367,11 @@ function pgStore(url: string): Store {
         [idt.key, idt.name, idt.domain, idt.network, hit.country ?? idt.country, hit.city, idt.isIsp, hit.ts],
       );
       await sql.query(
-        `insert into pageviews (company_id, visitor_id, session_id, url, path, title, referrer, utm_source, utm_medium, utm_campaign, hubspotutk, ip, ts, device, ga_client_id, resolved_by, net_category, found_by, found_at)
-         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,case when $18::text is null then null else $13::timestamptz end)`,
+        `insert into pageviews (company_id, visitor_id, session_id, url, path, title, referrer, utm_source, utm_medium, utm_campaign, hubspotutk, ip, ts, device, ga_client_id, resolved_by, net_category, found_by, found_at, net_name)
+         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,case when $18::text is null then null else $13::timestamptz end,$19)`,
         [idt.key, hit.visitorId, hit.sessionId, hit.url, hit.path, hit.title, hit.referrer,
          hit.utmSource, hit.utmMedium, hit.utmCampaign, hit.hubspotutk, hit.ip, hit.ts, hit.device, hit.gaClientId,
-         idt.source, idt.category ?? null, idt.isIsp ? null : foundByOf(idt.source)],
+         idt.source, idt.category ?? null, idt.isIsp ? null : foundByOf(idt.source), netNameOf(idt)],
       );
       // Effacement des IP trop anciennes (une fois de temps en temps suffit).
       if (Math.random() < 0.05) {
@@ -376,7 +381,7 @@ function pgStore(url: string): Store {
     async listVisitors(since) {
       await migrate();
       const [rows, comps, ppl, ips, stg] = await Promise.all([
-        sql.query(`select company_id, visitor_id, session_id, ip, device, path, url, referrer, utm_source, utm_campaign, ts, found_by, found_at, resolved_by, net_category
+        sql.query(`select company_id, visitor_id, session_id, ip, device, path, url, referrer, utm_source, utm_campaign, ts, found_by, found_at, resolved_by, net_category, net_name
                    from pageviews where ts > coalesce($1::timestamptz, now() - interval '90 days') order by ts desc limit 20000`,
                   [since ? since.toISOString() : null]),
         sql.query(`select id, name, is_isp, city, domain, status, hubspot_id, hs_owner, hs_lifecycle, headcount, dirigeant from companies`),
@@ -388,7 +393,7 @@ function pgStore(url: string): Store {
         companyId: r.company_id, visitorId: r.visitor_id, sessionId: r.session_id, ip: r.ip, device: r.device, path: r.path, url: r.url,
         referrer: r.referrer, utmSource: r.utm_source, utmCampaign: r.utm_campaign, ts: new Date(r.ts).toISOString(),
         foundBy: r.found_by, foundAt: r.found_at ? new Date(r.found_at).toISOString() : null,
-        resolvedBy: r.resolved_by, netCategory: r.net_category,
+        resolvedBy: r.resolved_by, netCategory: r.net_category, netName: r.net_name,
       }));
       const people = new Map<string, VisitorRow["people"]>();
       for (const k of ppl) {
@@ -676,7 +681,7 @@ function toActivity(r: any): Activity {
 /* ------------------------------------------------------------------ */
 
 type MemCompany = Omit<CompanyRow, "pageviews" | "sessions" | "keyPageviews" | "score" | "contacts" | "nextFollowUp">;
-interface MemPv extends PageviewRow { companyId: string; sessionId: string | null; foundBy?: FoundBy | null; foundAt?: string | null; resolvedBy?: string | null; netCategory?: string | null }
+interface MemPv extends PageviewRow { companyId: string; sessionId: string | null; foundBy?: FoundBy | null; foundAt?: string | null; resolvedBy?: string | null; netCategory?: string | null; netName?: string | null }
 
 function memoryStore(): Store {
   const companies = new Map<string, MemCompany>();
@@ -732,7 +737,7 @@ function memoryStore(): Store {
         title: hit.title, referrer: hit.referrer, visitorId: hit.visitorId, utmSource: hit.utmSource,
         utmCampaign: hit.utmCampaign, hubspotutk: hit.hubspotutk, ip: hit.ip, device: hit.device, gaClientId: hit.gaClientId, ts,
         foundBy: idt.isIsp ? null : foundByOf(idt.source), foundAt: idt.isIsp ? null : ts,
-        resolvedBy: idt.source, netCategory: idt.category ?? null,
+        resolvedBy: idt.source, netCategory: idt.category ?? null, netName: netNameOf(idt),
       });
     },
     async claimDigest(day) {

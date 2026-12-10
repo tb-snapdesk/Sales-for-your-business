@@ -228,6 +228,6 @@ export interface VisitRaw {
   /** Qui a rattaché cette visite à une entreprise, et quand (null : visite d'avant le suivi). */
   foundBy?: "radar" | "leadfeeder" | null; foundAt?: string | null;
   /** Comment l'enregistrement a résolu l'IP (source) et le type de réseau vu. */
-  resolvedBy?: string | null; netCategory?: string | null;
+  resolvedBy?: string | null; netCategory?: string | null; netName?: string | null;
   path: string; url: string; referrer: string; utmSource: string | null; utmCampaign: string | null; ts: string;
 }
