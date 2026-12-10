@@ -24,8 +24,7 @@ const deviceIcon = (d: VisitorRow["device"]) => (d === "mobile" ? "📱" : d ===
  */
 export default function Board({ selected, onSelect, query }: { selected: string | null; onSelect: (companyId: string) => void; query: string }) {
   const [rows, setRows] = useState<VisitorRow[] | null>(null);
-  const [tab, setTab] = useState<"board" | "notoriete" | "archive" | "supprime">("board");
-  const [hideAnon, setHideAnon] = useState(false);
+  const [tab, setTab] = useState<"board" | "anonymes" | "notoriete" | "archive" | "supprime">("board");
   const [hideMobile, setHideMobile] = useState(false);
   const [dragKey, setDragKey] = useState<string | null>(null);
   const [over, setOver] = useState<string | null>(null);
@@ -47,16 +46,25 @@ export default function Board({ selected, onSelect, query }: { selected: string 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return (rows ?? [])
-      .filter((v) => !hideAnon || !v.isIsp)
       .filter((v) => !hideMobile || v.device !== "mobile")
       .filter((v) => matches(v, q));
-  }, [rows, hideAnon, hideMobile, query]);
+  }, [rows, hideMobile, query]);
 
+  // Tableau : seulement les entreprises identifiées. Les anonymes (box, mobile) ont leur onglet.
+  const isBoard = (s: Stage) => STAGES.some((x) => x.id === s);
   const byStage = useMemo(() => {
     const m = new Map<Stage, VisitorRow[]>();
-    for (const v of filtered) (m.get(v.stage) ?? m.set(v.stage, []).get(v.stage)!).push(v);
+    for (const v of filtered) {
+      if (v.isIsp && isBoard(v.stage)) continue;
+      (m.get(v.stage) ?? m.set(v.stage, []).get(v.stage)!).push(v);
+    }
     return m;
   }, [filtered]);
+  const anon = useMemo(
+    () => filtered.filter((v) => v.isIsp && isBoard(v.stage))
+      .sort((a, b) => Number(a.device === "mobile") - Number(b.device === "mobile") || b.lastSeen.localeCompare(a.lastSeen)),
+    [filtered],
+  );
 
   const move = async (key: string, stage: Stage | null) => {
     const v = rows?.find((x) => x.key === key);
@@ -97,7 +105,11 @@ export default function Board({ selected, onSelect, query }: { selected: string 
       <section className="toolbar">
         <div className="tabs">
           <button className={tab === "board" ? "on" : ""} onClick={() => setTab("board")}>
-            Tableau <span className="n">{STAGES.reduce((n, s) => n + (byStage.get(s.id)?.length ?? 0), 0)}</span>
+            Entreprises <span className="n">{STAGES.reduce((n, s) => n + (byStage.get(s.id)?.length ?? 0), 0)}</span>
+          </button>
+          <button className={tab === "anonymes" ? "on" : ""} onClick={() => setTab("anonymes")}
+            title="Visiteurs venus d'une box internet ou d'un téléphone : on ne sait pas de quelle entreprise ils viennent.">
+            Anonymes <span className="n">{anon.length}</span>
           </button>
           {HIDDEN_STAGES.map((s) => (
             <button key={s.id} className={`${tab === s.id ? "on" : ""} ${over === s.id ? "drop-on" : ""}`}
@@ -112,8 +124,7 @@ export default function Board({ selected, onSelect, query }: { selected: string 
           ))}
         </div>
         <div className="toolbar-right">
-          <label className="check"><input type="checkbox" checked={hideAnon} onChange={(e) => setHideAnon(e.target.checked)} /> Masquer les anonymes</label>
-          <label className="check"><input type="checkbox" checked={hideMobile} onChange={(e) => setHideMobile(e.target.checked)} /> Sans les téléphones</label>
+          {tab === "anonymes" && <label className="check"><input type="checkbox" checked={hideMobile} onChange={(e) => setHideMobile(e.target.checked)} /> Sans les téléphones</label>}
           {lf.on && (
             <button className="ghost" disabled={lf.busy}
               title="Lit les visites Leadfeeder des 7 derniers jours et nomme les anonymes correspondants (fait aussi automatiquement toutes les 30 min)."
@@ -156,7 +167,17 @@ export default function Board({ selected, onSelect, query }: { selected: string 
         </div>
       )}
 
-      {rows !== null && tab !== "board" && (
+      {rows !== null && tab === "anonymes" && (
+        <>
+          <p className="muted small">On ne sait pas de quelle entreprise viennent ces visiteurs (box internet, 4G). Si vous reconnaissez l&apos;un d&apos;eux, nommez-le : il passera dans « Entreprises ».</p>
+          <div className="hidden-grid">
+            {anon.slice(0, 120).map(card)}
+            {!anon.length && <p className="muted">Aucun visiteur anonyme.</p>}
+          </div>
+        </>
+      )}
+
+      {rows !== null && tab !== "board" && tab !== "anonymes" && (
         <div className="hidden-grid">
           {(byStage.get(tab) ?? []).map(card)}
           {!(byStage.get(tab) ?? []).length && <p className="muted">Aucune carte.</p>}
@@ -173,54 +194,47 @@ function VisitorCard({
   onMove: (stage: Stage | null) => void;
   onDragStart: (e: React.DragEvent) => void; onDragEnd: () => void; dragging: boolean;
 }) {
-  const person = v.people.find((p) => p.phone || p.email) ?? v.people[0];
+  const person = v.people.find((p) => p.phone || p.email);
   const stop = (e: React.MouseEvent) => e.stopPropagation();
-  const decideur = `https://www.linkedin.com/search/results/people/?keywords=${encodeURIComponent(
-    `${v.companyName.replace(/\(.*?\)/g, "")} office manager OR DAF OR RH OR CEO`)}`;
+  const why = v.signals.filter((x) => !/Sur téléphone|Déjà contacté/.test(x)).slice(0, 2);
+  const lfTitle = v.radarToo
+    ? "Nommé par Leadfeeder ; le Radar l'a aussi reconnu ensuite par ses propres moyens"
+    : `Nommé par Leadfeeder. Le Radar avait vu la visite sans pouvoir la nommer${v.radarSawAs ? ` (${v.radarSawAs})` : ""}`;
   return (
     <article className={`vcard ${selected ? "sel" : ""} ${dragging ? "dragging" : ""} ${v.isIsp ? "is-anon" : ""}`}
       draggable onDragStart={onDragStart} onDragEnd={onDragEnd} onClick={onOpen}>
       <div className="vcard-top">
         <div className="vcard-name">
           {v.isIsp ? <span className="anon">Anonyme</span> : v.companyName}
-          {v.hubspotId && <span className="pill pill-hs">HubSpot</span>}
-          {v.foundBy === "leadfeeder" && <span className="pill pill-lf" title="Visiteur anonyme pour le Radar, nommé par Leadfeeder">Leadfeeder</span>}
-          {v.foundBy === "leadfeeder" && <RadarAlso v={v} />}
+          {v.hubspotId && <span className="pill pill-hs" title={v.hsOwner ? `Dans HubSpot, suivi par ${v.hsOwner}` : "Déjà dans HubSpot"}>HubSpot</span>}
+          {v.foundBy === "leadfeeder" && <span className="pill pill-lf" title={lfTitle}>Leadfeeder</span>}
           {v.foundBy === "radar" && <span className="pill pill-radar" title="Identifié par le Radar lui-même, avant Leadfeeder">Radar SK</span>}
         </div>
         <span className="vcard-time" title={new Date(v.lastSeen).toLocaleString("fr-FR")}>{deviceIcon(v.device)} {timeAgo(v.lastSeen)}</span>
         <CardMenu v={v} onMove={onMove} />
       </div>
       <div className="vcard-sub">
-        {v.isIsp ? `via ${v.companyName}${v.city ? ` · ${v.city}` : ""}` : [v.headcount, v.city].filter(Boolean).join(" · ") || v.domain || "entreprise identifiée"}
+        {v.isIsp ? `via ${v.companyName}${v.city ? ` · ${v.city}` : ""}` : [v.headcount, v.city].filter(Boolean).join(" · ") || v.domain || ""}
       </div>
-      {v.ipHint?.person && !v.isIsp && <div className="vcard-sub">probablement <b>{v.ipHint.person}</b> ({v.ipHint.source})</div>}
 
-      {v.signals.length > 0 && (
+      {why.length > 0 && (
         <ul className="chips">
-          {v.signals.slice(0, 4).map((s) => <li key={s} className={chipClass(s)}>{s}</li>)}
+          {why.map((s) => <li key={s} className={chipClass(s)}>{s}</li>)}
         </ul>
       )}
 
-      <div className="vcard-reach" onClick={stop}>
-        {person ? (
-          <>
-            <b>{person.name}</b>{person.jobtitle && <span className="muted"> · {person.jobtitle}</span>}
-            <div>
-              {person.phone && <a href={`tel:${person.phone.replace(/\s/g, "")}`}>{person.phone}</a>}
-              {person.phone && person.email && " · "}
-              {person.email && <a href={`mailto:${person.email}`}>{person.email}</a>}
-            </div>
-          </>
-        ) : v.isIsp ? (
-          v.ip && v.device !== "mobile" ? <NameIp ip={v.ip} onNamed={onNamed} /> : <span className="muted">Pas encore identifiable</span>
+      <div className="vcard-reach" onClick={v.isIsp ? stop : undefined}>
+        {v.isIsp ? (
+          v.device === "mobile" ? <span className="muted">Sur téléphone : pas identifiable</span>
+            : v.ip ? <NameIp ip={v.ip} onNamed={onNamed} /> : <span className="muted">Pas identifiable</span>
+        ) : person ? (
+          <div className="reach-line">
+            <span>📞 <b>{person.name}</b>{person.jobtitle && <span className="muted"> · {person.jobtitle}</span>}</span>
+            {person.phone && <a href={`tel:${person.phone.replace(/\s/g, "")}`} onClick={stop}>{person.phone}</a>}
+            {!person.phone && person.email && <a href={`mailto:${person.email}`} onClick={stop}>{person.email}</a>}
+          </div>
         ) : (
-          <>
-            {v.hsOwner && <div>Suivi par <b>{v.hsOwner}</b></div>}
-            {v.dirigeant && <div>Dirigeant : <b>{v.dirigeant}</b></div>}
-            <a href={decideur} target="_blank" rel="noreferrer">Trouver le décideur</a>
-            {v.domain && <> · <a href="/apollo" title="Chercher les décideurs dans Apollo (lundi, sur votre go)">Apollo</a></>}
-          </>
+          <button className="find-btn" onClick={(e) => { stop(e); onOpen(); }}>Trouver qui appeler →</button>
         )}
       </div>
       {onReset && (
@@ -300,3 +314,4 @@ export function RadarAlso({ v }: { v: VisitorRow }) {
         Pas vu par le Radar
       </span>;
 }
+

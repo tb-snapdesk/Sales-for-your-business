@@ -262,3 +262,27 @@ input, select, textarea { font: inherit; padding: 7px 9px; border: 1px solid var
 .pill-radar { background: #eef3ff; color: #1f4ed8; }
 .pill-radar-too { background: #eef3ff; color: #1f4ed8; border: 1px dashed #93b0f5; }
 .pill-radar-no { background: #f2f4f7; color: #667085; }
+
+/* Fiche simplifiée : Pourquoi maintenant / Qui appeler / Action, le reste replié */
+.blk { border-top: 1px solid var(--line); padding-top: 4px; margin-top: 14px; }
+.blk h3 { margin-top: 10px; }
+.why-line { margin: 0 0 6px; }
+.people { list-style: none; margin: 0 0 6px; padding: 0; }
+.people li { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 7px 0; border-bottom: 1px dashed var(--line); flex-wrap: wrap; }
+.people-reach { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
+.btn-call, .btn-mail { display: inline-block; border: 1px solid var(--line); border-radius: 999px; padding: 3px 10px; text-decoration: none; font-size: 13px; }
+.btn-call { background: #ecfdf3; color: #067647; border-color: #abefc6; font-weight: 600; }
+.btn-mail { background: #eef3ff; color: #1f4ed8; }
+.src { margin-left: 6px; font-size: 11px; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 0 6px; }
+.small-btn { font: inherit; font-size: 12px; padding: 4px 9px; border: 1px solid var(--line); border-radius: 7px; background: #fff; cursor: pointer; white-space: nowrap; }
+.quick-add { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 6px 0; }
+.quick-add > div { grid-column: 1 / -1; }
+.action-row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-top: 8px; }
+.action-row label { display: flex; gap: 6px; align-items: center; }
+.action-row input[type="date"] { width: auto; }
+.action-row .author { width: 120px; margin-left: auto; }
+.action-row button:not(.primary):not(.ghost) { font: inherit; padding: 7px 12px; border: 1px solid var(--line); border-radius: 7px; background: #fff; cursor: pointer; }
+details.more { margin-top: 18px; border-top: 1px solid var(--line); padding-top: 10px; }
+details.more > summary { cursor: pointer; color: var(--muted); font-size: 13px; }
+.find-btn { font: inherit; font-size: 13px; font-weight: 600; color: var(--accent); background: #eef3ff; border: 0; border-radius: 7px; padding: 6px 10px; cursor: pointer; width: 100%; text-align: left; }
+.reach-line { display: flex; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
