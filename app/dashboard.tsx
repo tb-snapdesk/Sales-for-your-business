@@ -113,6 +113,8 @@ export default function Dashboard({ hubspotPortalId }: { hubspotPortalId: string
           value={query} onChange={(e) => setQuery(e.target.value)} />
       </div>
 
+      <EmailLinks />
+
       <section className="kpis">
         <div className="kpi"><span className="kpi-v">{counts.week}</span><span className="kpi-l">Entreprises vues (7 j)</span></div>
         <div className="kpi"><span className="kpi-v">{counts.hot}</span><span className="kpi-l">Chaudes, pas encore contactées</span></div>
@@ -578,4 +580,35 @@ function FollowUpDate({ iso }: { iso: string }) {
     : t.toLocaleDateString("fr-FR", { day: "numeric", month: "short" });
   const cls = t.toDateString() === today.toDateString() ? "due due-today" : t < today ? "due due-late" : "due";
   return <span className={cls} title={t.toLocaleString("fr-FR")}>{label}</span>;
+}
+
+/** Encart sous la recherche : les deux débuts de lien à coller devant un lien de présentation, dans un e-mail. */
+function EmailLinks() {
+  const [origin, setOrigin] = useState("");
+  const [copied, setCopied] = useState("");
+  useEffect(() => setOrigin(window.location.origin), []);
+  const rows = [
+    { id: "hs", label: "E-mail envoyé depuis HubSpot", link: `${origin}/r?rk={{contact.hs_object_id}}&to=` },
+    { id: "mj", label: "E-mail envoyé depuis Mailjet", link: `${origin}/r?em=[[EMAIL_TO]]&to=` },
+  ];
+  const copy = async (id: string, text: string) => {
+    await navigator.clipboard.writeText(text);
+    setCopied(id);
+    setTimeout(() => setCopied(""), 1500);
+  };
+  return (
+    <section className="maillinks">
+      <div className="maillinks-head">
+        <b>Liens pour vos e-mails</b>
+        <span className="muted small"> · à coller juste devant le lien de la présentation, sur le bouton de l&apos;e-mail. <a href="/liens">Mode d&apos;emploi</a></span>
+      </div>
+      {rows.map((r) => (
+        <div key={r.id} className="maillinks-row">
+          <span className="maillinks-label">{r.label}</span>
+          <code>{r.link}</code>
+          <button className="small-btn" onClick={() => copy(r.id, r.link)}>{copied === r.id ? "Copié ✓" : "Copier"}</button>
+        </div>
+      ))}
+    </section>
+  );
 }
