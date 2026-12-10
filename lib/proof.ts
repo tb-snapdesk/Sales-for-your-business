@@ -44,7 +44,7 @@ export function sameOrg(name: string, domain: string | null | undefined, mailDom
 }
 
 /** Contact dont l'e-mail a été donné par le visiteur lui-même (formulaire, cookie HubSpot, clic e-mail). */
-export const DECLARED_NOTE = /cookie HubSpot|identifié par Leadfeeder|e-mail déclaré|Mailjet/i;
+export const DECLARED_NOTE = /cookie HubSpot|identifié par Leadfeeder|e-mail déclaré|Mailjet|lien d'un e-mail/i;
 /** Contact copié automatiquement depuis la fiche HubSpot de l'entreprise. */
 export const AUTO_HS_NOTE = /^Contact HubSpot de l'entreprise, copié/;
 
@@ -75,12 +75,15 @@ export function proofOf(i: ProofInput): { proof: Proof; why: string } {
   if (declared.length) {
     return { proof: "a_verifier", why: `Un visiteur a donné un e-mail @${proDomain(declared[0].email)}, qui ne correspond pas à cette entreprise.` };
   }
+  if (i.visits.some((v) => /formulaire|lien d'un e-mail/i.test(v.resolvedBy ?? ""))) {
+    return { proof: "certain", why: "Le visiteur s'est identifié lui-même (formulaire du site ou lien d'un de vos e-mails)." };
+  }
   if (i.visits.some((v) => v.resolvedBy === "hubspot")) {
     return { proof: "certain", why: "Visiteur reconnu par son cookie HubSpot : il a déjà rempli un formulaire ou cliqué dans un e-mail." };
   }
   const hints = i.visits.map((v) => (v.ip ? i.ipSource(v.ip) : null)).filter((h): h is { source: string; manual: boolean } => !!h);
   if (hints.some((h) => h.manual)) return { proof: "certain", why: "Adresse IP nommée à la main par l'équipe." };
-  if (hints.some((h) => /cookie HubSpot|Mailjet/i.test(h.source))) {
+  if (hints.some((h) => /cookie HubSpot|Mailjet|formulaire|lien d'un e-mail/i.test(h.source))) {
     return { proof: "certain", why: "Adresse IP apprise quand une personne de l'entreprise s'est identifiée (formulaire ou e-mail)." };
   }
   if (i.visits.some((v) => /registre|DNS inverse/i.test(v.resolvedBy ?? "") || (v.resolvedBy === "rdap" && v.foundBy === "radar"))) {

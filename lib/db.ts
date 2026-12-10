@@ -57,6 +57,11 @@ export interface Store {
   /** Passe sous cette entreprise les visites anonymes venues de cette IP (days = null : toutes). */
   reattributeIp(companyId: string, ip: string, days: number | null, by?: FoundBy): Promise<number>;
   ensureCompany(identity: IpIdentity): Promise<void>;
+  /**
+   * Le visiteur s'est déclaré (formulaire, lien d'un e-mail) : toutes les visites de son navigateur, et celles
+   * de la dernière demi-heure depuis son IP, passent sous son entreprise, quelle que soit celle devinée avant.
+   */
+  claimVisit(companyId: string, visitorId: string | null, ip: string | null, how: string): Promise<number>;
   contactByEmail(email: string): Promise<Contact | null>;
 
   // Leadfeeder : retrouver chez nous une visite vue par Leadfeeder
@@ -467,6 +472,19 @@ function pgStore(url: string): Store {
       }
       return rows.length;
     },
+    async claimVisit(companyId, visitorId, ip, how) {
+      if (!visitorId && !ip) return 0;
+      await migrate();
+      const rows = await sql.query(
+        `update pageviews set company_id = $1, found_by = 'radar', found_at = now(), resolved_by = $4
+         where company_id <> $1 and ((visitor_id is not null and visitor_id = $2)
+           or ($3::text is not null and ip = $3 and ts > now() - interval '30 minutes'))
+         returning id`, [companyId, visitorId, ip, how]);
+      await sql.query(`update pageviews set resolved_by = $3 where company_id = $1 and visitor_id is not null and visitor_id = $2`, [companyId, visitorId, how]);
+      await sql.query(`update companies set first_seen = least(first_seen, coalesce((select min(ts) from pageviews where company_id = $1), first_seen)),
+        last_seen = greatest(last_seen, coalesce((select max(ts) from pageviews where company_id = $1), last_seen)) where id = $1`, [companyId]);
+      return rows.length;
+    },
     async ensureCompany(idt) {
       await migrate();
       await sql.query(
@@ -822,6 +840,17 @@ function memoryStore(): Store {
       const p = [...pvs].reverse().find((x) => match(x) && !companies.get(x.companyId)?.isIsp);
       const c = p && companies.get(p.companyId);
       return c ? { key: c.id, name: c.name, domain: c.domain, network: c.network, country: c.country, isIsp: false, source: "historique" } : null;
+    },
+    async claimVisit(companyId, visitorId, ip, how) {
+      let n = 0;
+      const recent = Date.now() - 30 * 60_000;
+      for (const p of pvs) {
+        const same = (!!visitorId && p.visitorId === visitorId) || (!!ip && p.ip === ip && new Date(p.ts).getTime() > recent);
+        if (!same) continue;
+        if (p.companyId !== companyId) n++;
+        p.companyId = companyId; p.foundBy = "radar"; p.foundAt = new Date().toISOString(); p.resolvedBy = how;
+      }
+      return n;
     },
     async reattribute(companyId, visitorId, hubspotutk, ip, by = "radar") {
       let n = 0;
