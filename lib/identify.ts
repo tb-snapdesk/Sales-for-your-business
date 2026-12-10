@@ -1,6 +1,7 @@
 import { getStore } from "./db";
 import { normalizeKey } from "./enrich";
-import { searchEntreprises, searchTerm } from "./entreprises";
+import { searchEntreprises, searchTerm, verifiedEntreprise } from "./entreprises";
+import { proDomain, sameOrg } from "./proof";
 import { hubspot } from "./hubspot-server";
 import type { Contact, Enrichment, IpIdentity } from "./types";
 import type { HsContact } from "./hubspot";
@@ -28,7 +29,12 @@ export async function enrich(identity: IpIdentity) {
       if (match) {
         Object.assign(e, { hubspotId: match.id, hsOwner: match.ownerName, hsLifecycle: match.lifecycleLabel });
         // Les contacts HubSpot de l'entreprise sont copiés dans le Radar : on voit tout de suite qui appeler.
-        await importHubSpotContacts(identity.key, await hs.companyContacts(match.id));
+        // Seulement ceux dont l'e-mail est au domaine de l'entreprise : une fiche HubSpot porte souvent des contacts d'autres sociétés.
+        const mine = (await hs.companyContacts(match.id)).filter((k) => {
+          const d = proDomain(k.email);
+          return !!d && (sameOrg(identity.name, identity.domain, d) || sameOrg(match.name, match.domain, d));
+        });
+        await importHubSpotContacts(identity.key, mine);
       }
     }
   } catch (err) {
@@ -37,7 +43,7 @@ export async function enrich(identity: IpIdentity) {
   }
   try {
     if (!identity.key.startsWith("personne-") && !identity.key.startsWith("contact-")) {
-      const [pub] = await searchEntreprises(searchTerm(identity.name, identity.domain));
+      const pub = verifiedEntreprise(await searchEntreprises(searchTerm(identity.name, identity.domain)), identity.name);
       if (pub) {
         const d = pub.dirigeants.find((x) => !x.company) ?? pub.dirigeants[0];
         Object.assign(e, { siren: pub.siren, headcount: pub.headcount, dirigeant: d ? `${d.name}${d.role ? ` (${d.role})` : ""}` : null });

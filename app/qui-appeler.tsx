@@ -5,6 +5,7 @@ import type { Contact } from "@/lib/types";
 import type { EntreprisePublique } from "@/lib/entreprises";
 import type { HsContact } from "@/lib/hubspot";
 import { DEFAULT_TITLES } from "@/lib/apollo";
+import { coherentContact, proDomain, sameOrg } from "@/lib/proof";
 
 /**
  * « Qui appeler » : les personnes déjà enregistrées dans le Radar, puis les décideurs trouvés
@@ -27,13 +28,14 @@ type Suggestion = {
 const norm = (s: string) => s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/\s+/g, " ").trim();
 
 export default function QuiAppeler({
-  companyId, companyName, domain, onChanged,
-}: { companyId: string; companyName: string; domain: string | null; onChanged: () => void }) {
+  companyId, companyName, domain, confirmed, onChanged,
+}: { companyId: string; companyName: string; domain: string | null; confirmed: boolean; onChanged: () => void }) {
   const base = `/api/companies/${encodeURIComponent(companyId)}`;
   const [contacts, setContacts] = useState<Contact[] | null>(null);
   const [found, setFound] = useState<Suggestion[] | null>(null);
   const [notes, setNotes] = useState<string[]>([]);
   const [soft, setSoft] = useState<string[]>([]);
+  const [hsDomain, setHsDomain] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
@@ -53,18 +55,28 @@ export default function QuiAppeler({
     const [hs, pub, ap] = await Promise.allSettled([
       fetch(`${base}/hubspot`).then((r) => r.json()),
       fetch(`${base}/entreprise`).then((r) => r.json()),
-      fetch("/api/apollo/search", {
+      // Apollo seulement si l'entreprise est confirmée (preuve directe de sa visite).
+      confirmed ? fetch("/api/apollo/search", {
         method: "POST", headers: { "content-type": "application/json" },
         body: JSON.stringify({ companyId, titles: DEFAULT_TITLES }),
-      }).then(async (r) => ({ ok: r.ok, ...(await r.json().catch(() => ({}))) })),
+      }).then(async (r) => ({ ok: r.ok, ...(await r.json().catch(() => ({}))) })) : Promise.resolve({ ok: true, people: [] }),
     ]);
     if (hs.status === "fulfilled") {
-      const list: HsContact[] = [...(hs.value.contacts ?? []), ...(hs.value.visitors ?? [])];
+      // Visiteurs reconnus par leur cookie : toujours. Autres contacts de la fiche HubSpot : seulement
+      // si leur e-mail est au domaine de l'entreprise (une fiche HubSpot porte souvent des contacts d'ailleurs).
+      const hsDomain: string | null = hs.value.company?.domain ?? null;
+      const mine = (hs.value.contacts ?? []).filter((c: HsContact) => {
+        const d = proDomain(c.email);
+        return !!d && (sameOrg(companyName, domain, d) || (!!hsDomain && sameOrg(hs.value.company.name, hsDomain, d)));
+      });
+      setHsDomain(hsDomain);
+      const list: HsContact[] = [...(hs.value.visitors ?? []), ...mine];
       for (const c of list) out.push({ key: `hs:${c.id}`, name: c.name, title: c.jobtitle, source: "HubSpot", email: c.email, phone: c.phone, hubspotId: c.id });
       if (hs.value.state === "linked" && hs.value.company?.lifecycle === "customer") info.push(`Déjà client HubSpot (suivi par ${hs.value.company.ownerName ?? "son responsable"}) : à voir avec lui avant d'appeler.`);
     }
     if (pub.status === "fulfilled") {
-      const e: EntreprisePublique | undefined = pub.value.results?.[0];
+      // Seulement si la société de l'annuaire est sûrement la bonne (nom exact, sans homonyme).
+      const e: EntreprisePublique | undefined = (pub.value.results ?? []).find((r: EntreprisePublique) => r.siren === pub.value.verified);
       for (const d of e?.dirigeants ?? []) {
         if (d.company) continue;
         out.push({ key: `pub:${d.name}`, name: d.name, title: d.role, source: "Dirigeant déclaré",
@@ -88,7 +100,7 @@ export default function QuiAppeler({
     setFound(out.filter((s) => (seen.has(norm(s.name)) ? false : (seen.add(norm(s.name)), true))));
     setNotes(info);
     setSoft(soft);
-  }, [base, companyId]);
+  }, [base, companyId, companyName, domain, confirmed]);
 
   useEffect(() => {
     loadContacts();
@@ -133,7 +145,7 @@ export default function QuiAppeler({
 
   const known = new Set((contacts ?? []).map((c) => norm(c.name)));
   const suggestions = (found ?? []).filter((s) => !known.has(norm(s.name)));
-  const reachable = [...(contacts ?? [])].sort((a, b) => Number(!!(b.phone || b.email)) - Number(!!(a.phone || a.email)));
+  const reachable = (contacts ?? []).filter((c) => coherentContact(c, { name: companyName, domain }, hsDomain)).sort((a, b) => Number(!!(b.phone || b.email)) - Number(!!(a.phone || a.email)));
   const linkedin = `https://www.linkedin.com/search/results/people/?keywords=${encodeURIComponent(
     `${companyName.replace(/\(.*?\)/g, "")} office manager OR DAF OR RH OR CEO`)}`;
 
@@ -177,6 +189,7 @@ export default function QuiAppeler({
         ))}
       </ul>
       {msg && <p className="error small">{msg}</p>}
+      {!confirmed && <p className="muted small">🔒 Recherche Apollo fermée : l&apos;entreprise n&apos;est pas confirmée. Elle s&apos;ouvre dès qu&apos;une preuve directe existe (formulaire, clic dans un e-mail, IP au nom de l&apos;entreprise).</p>}
       {soft.map((n) => <p key={n} className="muted small">{n}</p>)}
 
       {adding ? (

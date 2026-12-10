@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getStore } from "@/lib/db";
+import { companyProof, getStore } from "@/lib/db";
 import { ApolloError, revealPerson } from "@/lib/apollo";
+import { proDomain, sameOrg } from "@/lib/proof";
 
 export const dynamic = "force-dynamic";
 
@@ -13,6 +14,10 @@ export async function POST(req: NextRequest) {
   const store = getStore();
   const found = body.companyId ? await store.getCompany(body.companyId) : null;
   if (!found) return NextResponse.json({ error: "Entreprise introuvable" }, { status: 404 });
+  const pr = await companyProof(found.company.id);
+  if (pr.proof !== "certain") {
+    return NextResponse.json({ error: `Recherche Apollo bloquée : l'entreprise n'est pas confirmée. ${pr.why}` }, { status: 403 });
+  }
   const ids = (body.ids ?? []).map(String).slice(0, 25);
   const existing = await store.listContacts(found.company.id);
   const added = [];
@@ -22,6 +27,9 @@ export async function POST(req: NextRequest) {
       const p = await revealPerson(id);
       if (!p) { skipped.push(id); continue; }
       const email = (p.email || "").toLowerCase();
+      // Sécurité : la personne doit bien être de cette entreprise (e-mail au même domaine).
+      const d = proDomain(email);
+      if (d && !sameOrg(found.company.name, found.company.domain, d)) { skipped.push(`${p.name} (e-mail @${d} : autre société)`); continue; }
       if (existing.some((c) => (email && c.email.toLowerCase() === email) || c.name.toLowerCase() === p.name.toLowerCase())) {
         skipped.push(p.name);
         continue;

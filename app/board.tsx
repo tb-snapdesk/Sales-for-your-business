@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { HIDDEN_STAGES, STAGES, type Stage, type VisitorRow } from "@/lib/types";
 import { NameIp } from "./reach";
+import { PROOF_LABEL } from "@/lib/proof";
 
 function timeAgo(iso: string): string {
   const m = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
@@ -206,6 +207,7 @@ function VisitorCard({
       <div className="vcard-top">
         <div className="vcard-name">
           {v.isIsp ? <span className="anon">Anonyme</span> : v.companyName}
+          {v.proof && <span className={`proof proof-${v.proof}`} title={v.proofWhy}>{v.proof === "certain" ? "✓ " : v.proof === "a_verifier" ? "⚠ " : "? "}{PROOF_LABEL[v.proof]}</span>}
           {v.hubspotId && <span className="pill pill-hs" title={v.hsOwner ? `Dans HubSpot, suivi par ${v.hsOwner}` : "Déjà dans HubSpot"}>HubSpot</span>}
           {v.foundBy === "leadfeeder" && <span className="pill pill-lf" title={lfTitle}>Leadfeeder</span>}
           {v.foundBy === "radar" && <span className="pill pill-radar" title="Identifié par le Radar lui-même, avant Leadfeeder">Radar SK</span>}

@@ -10,6 +10,7 @@ import Board, { matches, RadarAlso } from "./board";
 import QuiAppeler from "./qui-appeler";
 import Action from "./action";
 import { classify } from "@/lib/stage";
+import type { Proof } from "@/lib/proof";
 
 const statusLabel = (s: Status) => STATUSES.find((x) => x.id === s)?.label ?? s;
 
@@ -342,6 +343,7 @@ function Detail({
   id, hubspotPortalId, onClose, onUpdated,
 }: { id: string; hubspotPortalId: string; onClose: () => void; onUpdated: (c: CompanyRow) => void }) {
   const [company, setCompany] = useState<CompanyRow | null>(null);
+  const [proof, setProof] = useState<{ proof: Proof; why: string } | null>(null);
   const [pageviews, setPageviews] = useState<PageviewRow[]>([]);
   const [draft, setDraft] = useState({ owner: "", notes: "", domain: "" });
   const [saving, setSaving] = useState(false);
@@ -354,6 +356,7 @@ function Detail({
       .then((r) => r.json())
       .then((d) => {
         setCompany(d.company);
+        setProof(d.proof ? { proof: d.proof, why: d.why } : null);
         setPageviews(d.pageviews);
         setDraft({ owner: d.company.owner, notes: d.company.notes, domain: d.company.domain ?? "" });
       });
@@ -418,6 +421,13 @@ function Detail({
         <button className="close" onClick={onClose} aria-label="Fermer">×</button>
       </div>
 
+      {proof && (
+        <p className={`proof-box proof-${proof.proof}`}>
+          <b>{proof.proof === "certain" ? "✓ Entreprise confirmée" : proof.proof === "a_verifier" ? "⚠ Entreprise à vérifier" : "? Entreprise probable, non confirmée"}</b><br />
+          {proof.why}
+        </p>
+      )}
+
       <section className="blk">
         <h3>Pourquoi maintenant</h3>
         <p className="why-line">{whyLine(company, pageviews)}</p>
@@ -431,7 +441,7 @@ function Detail({
           {lastIp && <NameIp ip={lastIp} onNamed={reload} />}
         </section>
       ) : (
-        <QuiAppeler key={crmVersion} companyId={id} companyName={company.name} domain={company.domain}
+        <QuiAppeler key={crmVersion} companyId={id} companyName={company.name} domain={company.domain} confirmed={proof?.proof === "certain"}
           onChanged={() => { setCrmVersion((v) => v + 1); refreshCompany(); }} />
       )}
 

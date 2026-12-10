@@ -1,0 +1,93 @@
+/**
+ * Niveau de preuve d'une identification : est-on sûr que cette entreprise a bien visité le site ?
+ *  - certain    : le visiteur s'est déclaré (formulaire, cookie HubSpot, clic dans un e-mail, IP nommée à la main)
+ *                 ou l'adresse IP est enregistrée au registre au nom de l'entreprise ;
+ *  - probable   : une seule source devine l'entreprise d'après l'IP (Leadfeeder seul, par exemple) ;
+ *  - a_verifier : les sources se contredisent (e-mail déclaré d'une autre société que celle donnée par l'IP).
+ * La recherche de personnes dans Apollo n'est ouverte que pour « certain ».
+ * Fichier sans dépendance serveur : utilisé aussi par l'interface.
+ */
+
+export type Proof = "certain" | "probable" | "a_verifier";
+export const PROOF_LABEL: Record<Proof, string> = { certain: "Confirmée", probable: "Probable", a_verifier: "À vérifier" };
+
+const WEBMAIL =
+  /^(gmail|googlemail|hotmail|outlook|live|msn|yahoo|ymail|icloud|me|mac|aol|proton|protonmail|gmx|orange|wanadoo|free|sfr|neuf|laposte|bbox|numericable|club-internet)\./i;
+
+const bare = (d: string | null | undefined) => (d || "").replace(/^www\./, "").trim().toLowerCase();
+const letters = (s: string) => s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]/g, "");
+const subsequence = (needle: string, hay: string) => {
+  let i = 0;
+  for (const ch of hay) if (ch === needle[i]) i++;
+  return i === needle.length;
+};
+
+/** Domaine professionnel d'un e-mail (null pour Gmail, Orange… ou une adresse invalide). */
+export function proDomain(email: string | null | undefined): string | null {
+  const d = bare((email || "").split("@")[1]);
+  return d && d.includes(".") && !WEBMAIL.test(d) ? d : null;
+}
+
+/** Ce domaine d'e-mail appartient-il à cette entreprise (même site, ou nom qui correspond) ? */
+export function sameOrg(name: string, domain: string | null | undefined, mailDomain: string): boolean {
+  const d = bare(domain);
+  const m = bare(mailDomain);
+  if (!m) return false;
+  if (d && (m === d || m.endsWith(`.${d}`) || d.endsWith(`.${m}`))) return true;
+  const root = letters(m.split(".").slice(0, -1).join(""));
+  const n = letters(name);
+  if (root.length < 4 || !n) return false;
+  if (d && letters(d.split(".")[0]) === root) return true;
+  if (n === root) return true;
+  // « fondation-droitcontinental.org » ↔ « Fondation pour le droit continental »
+  return root.length >= 6 && root.length * 2 >= n.length && subsequence(root, n);
+}
+
+/** Contact dont l'e-mail a été donné par le visiteur lui-même (formulaire, cookie HubSpot, clic e-mail). */
+export const DECLARED_NOTE = /cookie HubSpot|identifié par Leadfeeder|e-mail déclaré|Mailjet/i;
+/** Contact copié automatiquement depuis la fiche HubSpot de l'entreprise. */
+export const AUTO_HS_NOTE = /^Contact HubSpot de l'entreprise, copié/;
+
+type Co = { name: string; domain: string | null };
+type Person = { email: string; notes?: string };
+
+/** Faux seulement pour un contact copié de HubSpot dont l'e-mail n'est pas au domaine de l'entreprise. */
+export function coherentContact(c: Person, company: Co, extraDomain?: string | null): boolean {
+  if (!AUTO_HS_NOTE.test(c.notes ?? "")) return true;
+  const d = proDomain(c.email);
+  if (!d) return false;
+  return sameOrg(company.name, company.domain, d) || (!!extraDomain && sameOrg(company.name, extraDomain, d));
+}
+
+export interface ProofInput {
+  companyId: string;
+  company: Co;
+  contacts: Person[];
+  visits: { ip: string | null; foundBy?: string | null; resolvedBy?: string | null }[];
+  ipSource: (ip: string) => { source: string; manual: boolean } | null;
+}
+
+export function proofOf(i: ProofInput): { proof: Proof; why: string } {
+  if (/^(contact|personne)-/.test(i.companyId)) return { proof: "certain", why: "Personne reconnue (elle s'est identifiée elle-même)." };
+  const declared = i.contacts.filter((c) => DECLARED_NOTE.test(c.notes ?? "") && proDomain(c.email));
+  const ok = declared.find((c) => sameOrg(i.company.name, i.company.domain, proDomain(c.email)!));
+  if (ok) return { proof: "certain", why: `Un visiteur a donné son e-mail professionnel (${ok.email}).` };
+  if (declared.length) {
+    return { proof: "a_verifier", why: `Un visiteur a donné un e-mail @${proDomain(declared[0].email)}, qui ne correspond pas à cette entreprise.` };
+  }
+  if (i.visits.some((v) => v.resolvedBy === "hubspot")) {
+    return { proof: "certain", why: "Visiteur reconnu par son cookie HubSpot : il a déjà rempli un formulaire ou cliqué dans un e-mail." };
+  }
+  const hints = i.visits.map((v) => (v.ip ? i.ipSource(v.ip) : null)).filter((h): h is { source: string; manual: boolean } => !!h);
+  if (hints.some((h) => h.manual)) return { proof: "certain", why: "Adresse IP nommée à la main par l'équipe." };
+  if (hints.some((h) => /cookie HubSpot|Mailjet/i.test(h.source))) {
+    return { proof: "certain", why: "Adresse IP apprise quand une personne de l'entreprise s'est identifiée (formulaire ou e-mail)." };
+  }
+  if (i.visits.some((v) => /registre|DNS inverse/i.test(v.resolvedBy ?? "") || (v.resolvedBy === "rdap" && v.foundBy === "radar"))) {
+    return { proof: "certain", why: "Adresse IP enregistrée au registre internet au nom de cette entreprise." };
+  }
+  if (i.visits.some((v) => v.foundBy === "leadfeeder" || /leadfeeder/i.test(v.resolvedBy ?? "")) || hints.some((h) => /leadfeeder/i.test(h.source))) {
+    return { proof: "probable", why: "Nommée par Leadfeeder seul, d'après l'adresse IP : aucune preuve directe. Plusieurs sociétés peuvent partager cette adresse." };
+  }
+  return { proof: "probable", why: "Identifiée d'après l'adresse IP, avant le suivi des preuves." };
+}

@@ -2,6 +2,7 @@ import { neon } from "@neondatabase/serverless";
 import { computeScore, keyPagesRegex } from "./score";
 import { classify } from "./stage";
 import { CATEGORY_LABEL, type NetCategory } from "./ipbase";
+import { coherentContact, proofOf, type Proof } from "./proof";
 import type {
   Activity, ActivityInput, ActivityType, CompanyPatch, CompanyRow, Contact, ContactInput, Hit, IpIdentity, PageviewRow, Status,
   VisitRaw, VisitorRow, Enrichment, IpHint, Stage,
@@ -136,10 +137,15 @@ export function buildVisitors(
         if (p.foundBy === "leadfeeder" && p.netCategory && !radarSawAs) radarSawAs = CATEGORY_LABEL[p.netCategory as NetCategory] ?? null;
       }
     }
+    const pr = isIsp || !c ? null : proofOf({
+      companyId: last.companyId, company: c, contacts: ppl,
+      visits: list.filter((p) => !(companies.get(p.companyId)?.isIsp ?? true)),
+      ipSource: (ip) => ipHints.get(ip) ?? null,
+    });
     out.push({
-      ...cls, stageManual: !!manual, foundBy, radarToo, radarSawAs,
+      ...cls, stageManual: !!manual, foundBy, radarToo, radarSawAs, proof: pr?.proof ?? null, proofWhy: pr?.why ?? "",
       key, companyId: last.companyId, companyName: c?.name ?? last.companyId, isIsp: c?.isIsp ?? true,
-      people: ppl,
+      people: c ? ppl.filter((k) => coherentContact(k, c)) : ppl,
       ipHint: ipHints.get([...list].reverse().find((p) => p.ip)?.ip ?? "") ?? null,
       domain: c?.domain ?? null, status: c?.status ?? "nouveau", hubspotId: c?.hubspotId ?? null,
       hsOwner: c?.hsOwner ?? null, hsLifecycle: c?.hsLifecycle ?? null, headcount: c?.headcount ?? null, dirigeant: c?.dirigeant ?? null,
@@ -369,7 +375,7 @@ function pgStore(url: string): Store {
                    from pageviews where ts > coalesce($1::timestamptz, now() - interval '90 days') order by ts desc limit 20000`,
                   [since ? since.toISOString() : null]),
         sql.query(`select id, name, is_isp, city, domain, status, hubspot_id, hs_owner, hs_lifecycle, headcount, dirigeant from companies`),
-        sql.query(`select id, company_id, name, phone, email, jobtitle from contacts order by created_at`),
+        sql.query(`select id, company_id, name, phone, email, jobtitle, notes from contacts order by created_at`),
         sql.query(`select ip, person, source, manual from ip_names where not shared`),
         sql.query(`select key, stage from visitor_stages where stage <> 'auto'`),
       ]);
@@ -382,7 +388,7 @@ function pgStore(url: string): Store {
       const people = new Map<string, VisitorRow["people"]>();
       for (const k of ppl) {
         (people.get(k.company_id) ?? people.set(k.company_id, []).get(k.company_id)!)
-          .push({ id: String(k.id), name: k.name, phone: k.phone, email: k.email, jobtitle: k.jobtitle });
+          .push({ id: String(k.id), name: k.name, phone: k.phone, email: k.email, jobtitle: k.jobtitle, notes: k.notes ?? "" });
       }
       return buildVisitors(raw, new Map(comps.map((c) => [c.id, {
         name: c.name, isIsp: c.is_isp, city: c.city, domain: c.domain, status: c.status, hubspotId: c.hubspot_id,
@@ -723,7 +729,7 @@ function memoryStore(): Store {
       const people = new Map<string, VisitorRow["people"]>();
       for (const k of contacts) {
         (people.get(k.companyId) ?? people.set(k.companyId, []).get(k.companyId)!)
-          .push({ id: k.id, name: k.name, phone: k.phone, email: k.email, jobtitle: k.jobtitle });
+          .push({ id: k.id, name: k.name, phone: k.phone, email: k.email, jobtitle: k.jobtitle, notes: k.notes });
       }
       return buildVisitors(
         pvs.filter((p) => !since || p.ts >= since.toISOString()).map((p) => ({ ...p, utmSource: p.utmSource, utmCampaign: p.utmCampaign, ip: p.ip ?? null })),
@@ -983,4 +989,11 @@ export function getStore(): Store {
     g.__radarStore = process.env.DATABASE_URL ? pgStore(process.env.DATABASE_URL) : memoryStore();
   }
   return g.__radarStore;
+}
+
+/** Niveau de preuve d'une entreprise : le meilleur parmi ses visiteurs des 90 derniers jours. */
+export async function companyProof(companyId: string): Promise<{ proof: Proof; why: string }> {
+  const rows = (await getStore().listVisitors()).filter((v) => v.companyId === companyId && v.proof);
+  const pick = rows.find((v) => v.proof === "certain") ?? rows.find((v) => v.proof === "a_verifier") ?? rows[0];
+  return pick ? { proof: pick.proof!, why: pick.proofWhy } : { proof: "probable", why: "Aucune visite récente pour confirmer cette entreprise." };
 }
