@@ -6,6 +6,7 @@ export const dynamic = "force-dynamic";
 
 /**
  * Lien relais pour les boutons des e-mails : /r?rk=<identifiant du contact HubSpot>&to=<lien de destination>
+ * Hors HubSpot (Mailjet, autre outil d'envoi) : /r?em=<e-mail du destinataire>&to=<lien de destination>
  * Note qui a cliqué et depuis quelle adresse IP, puis redirige aussitôt vers la destination (présentation
  * HubSpot, page du site). Le lien de destination se colle tel quel après « to= ». HubSpot est seulement lu.
  */
@@ -25,8 +26,10 @@ export function GET(req: NextRequest) {
 
   const rk = req.nextUrl.searchParams.get("rk") ?? "";
   const ip = (req.headers.get("x-forwarded-for") || "").split(",")[0].trim() || req.headers.get("x-real-ip") || "";
-  if (/^\d{1,20}$/.test(rk) && ip && !isBot(req.headers.get("user-agent"))) {
-    after(() => declared(null, rk, null, ip).catch((e) => console.error("[radar] lien relais", (e as Error).message)));
+  const em = (req.nextUrl.searchParams.get("em") ?? "").trim().toLowerCase();
+  const who = /^\d{1,20}$/.test(rk) ? { rk, em: null } : /^[^@\s]+@[^@\s]+\.[a-z]{2,}$/.test(em) ? { rk: null, em } : null;
+  if (who && ip && !isBot(req.headers.get("user-agent"))) {
+    after(() => declared(who.em, who.rk, null, ip, true).catch((e) => console.error("[radar] lien relais", (e as Error).message)));
   }
   return NextResponse.redirect(dest.href, 302);
 }

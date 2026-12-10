@@ -130,8 +130,8 @@ export async function personFromEmail(rawEmail: string, nameHint = ""): Promise<
  * (pas la 4G, pas un serveur, pas un VPN) le Radar retient que c'est celle de son entreprise : ses collègues
  * seront reconnus sans rien remplir. HubSpot est seulement lu.
  */
-export async function declared(em: string | null, rk: string | null, visitorId: string | null, ip: string) {
-  const viaLink = !em;
+export async function declared(em: string | null, rk: string | null, visitorId: string | null, ip: string, link = !em) {
+  const viaLink = link;
   let email = em;
   if (!email && rk) email = (await hubspot()?.emailOfContact(rk))?.toLowerCase() ?? null;
   if (!email || !/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(email)) return;
