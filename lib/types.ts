@@ -207,6 +207,10 @@ export interface VisitorRow {
   signals: string[]; // pourquoi il est dans cette colonne, en clair
   coldCampaign: boolean; // arrivé par une campagne de notoriété
   foundBy: "radar" | "leadfeeder" | null; // qui a identifié ce visiteur en premier (null : anonyme)
+  /** Visiteurs Leadfeeder : le Radar l'a-t-il aussi reconnu lui-même (sur une autre visite) ? */
+  radarToo: boolean;
+  /** Visiteurs Leadfeeder : comment le Radar voyait la visite avant (ex. « Opérateur (box, fibre) »), si connu. */
+  radarSawAs: string | null;
 }
 
 /** Ligne brute utilisée pour construire la liste des visiteurs. */
@@ -220,5 +224,7 @@ export interface VisitRaw {
   companyId: string; visitorId: string | null; sessionId: string | null; ip: string | null; device?: Device | null;
   /** Qui a rattaché cette visite à une entreprise, et quand (null : visite d'avant le suivi). */
   foundBy?: "radar" | "leadfeeder" | null; foundAt?: string | null;
+  /** Comment l'enregistrement a résolu l'IP (source) et le type de réseau vu. */
+  resolvedBy?: string | null; netCategory?: string | null;
   path: string; url: string; referrer: string; utmSource: string | null; utmCampaign: string | null; ts: string;
 }

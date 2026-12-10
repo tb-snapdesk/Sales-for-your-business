@@ -260,3 +260,5 @@ input, select, textarea { font: inherit; padding: 7px 9px; border: 1px solid var
 .searchbar input { flex: 1; border: 0; outline: 0; font: inherit; font-size: 15px; background: none; padding: 4px 0; }
 .pill-lf { background: #ecfdf3; color: #067647; }
 .pill-radar { background: #eef3ff; color: #1f4ed8; }
+.pill-radar-too { background: #eef3ff; color: #1f4ed8; border: 1px dashed #93b0f5; }
+.pill-radar-no { background: #f2f4f7; color: #667085; }
