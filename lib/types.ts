@@ -161,6 +161,8 @@ export interface ActivityInput {
  * rangés à part, hors du tableau principal.
  */
 export const STAGES = [
+  // Colonne réservée : rien n'y arrive automatiquement (ni le classement, ni Claude). Seul un humain y glisse un prospect.
+  { id: "ultra", label: "ULTRA", hint: "Prospects choisis à la main. Rien n'arrive ici automatiquement." },
   { id: "nouveau", label: "Nouveaux visiteurs", hint: "Une seule visite, pas encore de signe d'intérêt" },
   { id: "interesse", label: "Intéressés", hint: "A regardé un espace, ou revient sur le site" },
   { id: "chaud", label: "Chauds", hint: "Espaces vus et visites répétées, ou page contact / devis" },

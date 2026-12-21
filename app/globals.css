@@ -205,7 +205,7 @@ input, select, textarea { font: inherit; padding: 7px 9px; border: 1px solid var
 
 /* Tableau des visiteurs (Kanban) */
 .board-wrap { flex: 1; min-width: 0; }
-.board { display: grid; grid-template-columns: repeat(5, minmax(220px, 1fr)); gap: 12px; align-items: start; overflow-x: auto; padding-bottom: 8px; }
+.board { display: grid; grid-template-columns: repeat(6, minmax(220px, 1fr)); gap: 12px; align-items: start; overflow-x: auto; padding-bottom: 8px; }
 .col { background: #eef0f3; border-radius: 12px; padding: 10px; min-height: 240px; border: 2px solid transparent; transition: border-color .1s, background .1s; }
 .col.drop-on, .tabs button.drop-on { border-color: var(--accent); background: #e6edff; }
 .col-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
@@ -215,6 +215,9 @@ input, select, textarea { font: inherit; padding: 7px 9px; border: 1px solid var
 .col-chaud .col-title::before { background: var(--hot); }
 .col-connu .col-title::before { background: #d9480f; }
 .col-contacte .col-title::before { background: #16a34a; }
+.col-ultra { background: #f3edff; border-color: #c4b5fd; }
+.col-ultra .col-title { color: #5b21b6; letter-spacing: .04em; }
+.col-ultra .col-title::before { background: #7c3aed; }
 .col-n { font-size: 12px; color: var(--muted); background: #fff; border-radius: 10px; padding: 1px 8px; font-variant-numeric: tabular-nums; }
 .col-hint { font-size: 11px; color: var(--muted); margin: 4px 0 10px; line-height: 1.35; }
 .col-cards { display: flex; flex-direction: column; gap: 8px; }
