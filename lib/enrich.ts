@@ -33,6 +33,7 @@ const ISP_PATTERNS = [
   /private relay/i, /packethub/i, /\bvpn\b/i, /mullvad/i, /surfshark/i, /expressvpn/i, /webaxys/i, /ikoula/i, /o2switch/i, /gandi/i, /infomaniak/i, /hostinger/i,
   /lyca/i, /wifirst/i, /starlink/i, /spacex/i, /anexia/i, /cogent/i, /alphalink/i, /abovenet/i, /vialis/i,
   /convergence/i, /hubone/i, /nerim/i, /keyyo/i, /renater/i, /ziggo/i, /\bupc\b/i, /\bgtt\b/i,
+  /free ?pro/i, /zayo/i, /eurofiber/i, /hurricane electric/i, /oxylabs/i, /cato ?networks/i, /naitways/i, /openip/i,
 ];
 
 // Mots génériques : cherchés seulement dans le nom de l'organisation et du réseau, pas dans les
@@ -45,6 +46,20 @@ const GENERIC_PATTERNS = [
   // Identifiants techniques du registre sans nom d'entreprise (« AS3257-IPAM-MNT »)
   /\bipam\b/i, /^as\d+\b/i, /^inconnu\b/i,
 ];
+
+/**
+ * Nom qui désigne un opérateur ou un code technique du registre, pas une entreprise visiteuse :
+ * identifiant de gestionnaire (« NAITWAYS-MNT », « lir-us-wookra-1-MNT », « TELUS-FIBRE-CBRVBC01 »)
+ * ou opérateur étranger (« Paul Bunyan Communications », « Natural Wireless »).
+ */
+const HANDLE = /(^|[-_])(mnt|maint)([-_]|$)|^lir-|^[a-z]{2}-[a-z0-9]+(-\d+)?$|^[A-Z0-9]+([-_][A-Z0-9]+)+$/;
+const TELECOM_WORDS = /communications?\b|wireless|telephone|t[eé]l[eé]phon|cellular|\bfib(re|er)\b|\binternet\b|\bnetworks?\b|gsm/i;
+// Dans le nom de la plage : seulement les mots qui désignent sans ambiguïté un pool d'abonnés (« LOREAL-NET-1 » reste une entreprise).
+const POOL_WORDS = /dynamic|[-_ ]pool\b|dhcp|reassign|cellular|customers/i;
+export function operatorLike(orgName?: string | null, network?: string | null): boolean {
+  const n = (orgName ?? "").trim();
+  return HANDLE.test(n) || TELECOM_WORDS.test(n) || POOL_WORDS.test(network ?? "");
+}
 
 export function looksLikeIsp(orgName?: string | null, network?: string | null, remarks?: string | null): boolean {
   const names = [orgName, network].filter(Boolean).join(" ");
@@ -186,6 +201,14 @@ export async function identifyIp(ip: string): Promise<IpIdentity | null> {
       }
       if (data.startAddress && data.endAddress) await rdapCachePut(data.startAddress, data.endAddress, value).catch(() => {});
     }
+    if (value && !value.isIsp && value.source === "rdap") {
+      // Le registre donne un nom, mais c'est celui de l'opérateur du réseau (ou un code technique) : pas une entreprise visiteuse.
+      const own = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
+      const asn = own(net?.asName ?? ""), org = own(value.name);
+      const operatorBlock = !!net && ["fai", "hebergeur", "mobile"].includes(net.category) && asn.length > 3 && org.length > 3
+        && (asn.includes(org.slice(0, 6)) || org.includes(asn.slice(0, 6)));
+      if (operatorBlock || operatorLike(value.name, value.network)) value = { ...value, isIsp: true };
+    }
     if (value) {
       if (net) value = { ...value, category: value.isIsp ? net.category : "entreprise" };
       // Couche 4 : le nom DNS de l'adresse IP (certaines entreprises le personnalisent).
@@ -235,7 +258,7 @@ function customerAssignment(data: RdapResponse, remarks: string): string | null 
   const end = toNum(data.endAddress);
   if (start === null || end === null || end - start + 1 > 256) return null;
   const cleaned = net
-    .replace(/^(fr|eu|be|ch|lu|uk|de)-/i, "")
+    .replace(/^(net-)?(fr|eu|be|ch|lu|uk|gb|de)-/i, "")
     .replace(/-?(net|lan|wan|ip|ips|ipv4|fibre|fiber|sdsl|\d{6,8}|\d+)$/gi, "")
     .replace(/[-_]+/g, " ")
     .trim();
@@ -261,6 +284,8 @@ async function reverseDnsCompany(ip: string): Promise<Partial<IpIdentity> | null
       const root = domain.split(".")[0];
       // Un nom générique ou rempli de chiffres (adresse IP recopiée) n'apprend rien.
       if (GENERIC_DNS.test(host) || /\d{1,3}[-.]\d{1,3}[-.]\d{1,3}/.test(host) || root.length < 3) continue;
+      // Nom d'opérateur ou d'hébergeur (« freepro.com », « google.com ») ou domaine interne (« hyperv.local »).
+      if (ISP_PATTERNS.some((re) => re.test(root)) || /\.(local|lan|internal|home|corp|localdomain)$/.test(domain)) continue;
       const name = root.replace(/[-_]+/g, " ").replace(/(^|\s)\p{L}/gu, (m) => m.toUpperCase());
       return { key: normalizeKey(domain), name, domain, isIsp: false, source: "DNS inverse" };
     }

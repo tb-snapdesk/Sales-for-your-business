@@ -67,7 +67,7 @@ export interface Store {
   // Leadfeeder : retrouver chez nous une visite vue par Leadfeeder
   /** Visites anonymes (sous un opérateur) correspondant à une visite Leadfeeder : même identifiant Google
    *  Analytics, sinon même page d'arrivée à la même minute. */
-  findVisitMatches(m: { gaIds: string[]; from: Date; to: Date; landingPath: string | null }): Promise<{ visitorId: string | null; ip: string | null; byGa: boolean }[]>;
+  findVisitMatches(m: { gaIds: string[]; from: Date; to: Date; landingPath: string | null }): Promise<{ visitorId: string | null; ip: string | null; byGa: boolean; device?: string | null }[]>;
   getSetting(key: string): Promise<string | null>;
   setSetting(key: string, value: string): Promise<void>;
   /** Colonne choisie à la main pour un visiteur (null : retour au classement automatique). */
@@ -168,7 +168,7 @@ export function buildVisitors(
       device,
     });
   }
-  return out.sort((a, b) => b.lastSeen.localeCompare(a.lastSeen)).slice(0, 500);
+  return out.sort((a, b) => b.lastSeen.localeCompare(a.lastSeen)); // pas de plafond : les anonymes de moins de 3 pages sont écartés à l'affichage, les identifiés ne doivent jamais être coupés
 }
 
 const VALID_STATUS = new Set<string>(STATUSES.map((s) => s.id));
@@ -504,12 +504,12 @@ function pgStore(url: string): Store {
     async findVisitMatches({ gaIds, from, to, landingPath }) {
       await migrate();
       const rows = await sql.query(
-        `select distinct p.visitor_id, p.ip, (p.ga_client_id = any($1::text[])) as by_ga
+        `select distinct p.visitor_id, p.ip, p.device, (p.ga_client_id = any($1::text[])) as by_ga
          from pageviews p join companies c on c.id = p.company_id
          where c.is_isp and (p.ga_client_id = any($1::text[])
            or ($4::text is not null and p.path = $4 and p.ts between $2 and $3))`,
         [gaIds, from.toISOString(), to.toISOString(), landingPath]);
-      return rows.map((r) => ({ visitorId: r.visitor_id, ip: r.ip, byGa: !!r.by_ga }));
+      return rows.map((r) => ({ visitorId: r.visitor_id, ip: r.ip, byGa: !!r.by_ga, device: r.device }));
     },
     async getSetting(key) {
       await migrate();
@@ -808,13 +808,13 @@ function memoryStore(): Store {
       });
     },
     async findVisitMatches({ gaIds, from, to, landingPath }) {
-      const out = new Map<string, { visitorId: string | null; ip: string | null; byGa: boolean }>();
+      const out = new Map<string, { visitorId: string | null; ip: string | null; byGa: boolean; device?: string | null }>();
       for (const p of pvs) {
         if (!companies.get(p.companyId)?.isIsp) continue;
         const byGa = !!p.gaClientId && gaIds.includes(p.gaClientId);
         const t = new Date(p.ts).getTime();
         if (byGa || (!!landingPath && p.path === landingPath && t >= from.getTime() && t <= to.getTime())) {
-          out.set(`${p.visitorId}|${p.ip}`, { visitorId: p.visitorId ?? null, ip: p.ip ?? null, byGa });
+          out.set(`${p.visitorId}|${p.ip}`, { visitorId: p.visitorId ?? null, ip: p.ip ?? null, byGa, device: p.device });
         }
       }
       return [...out.values()];
