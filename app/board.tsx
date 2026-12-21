@@ -25,7 +25,7 @@ const deviceIcon = (d: VisitorRow["device"]) => (d === "mobile" ? "📱" : d ===
  */
 export default function Board({ selected, onSelect, query }: { selected: string | null; onSelect: (companyId: string) => void; query: string }) {
   const [rows, setRows] = useState<VisitorRow[] | null>(null);
-  const [tab, setTab] = useState<"board" | "anonymes" | "notoriete" | "archive" | "supprime">("board");
+  const [tab, setTab] = useState<"board" | "anonymes" | Stage>("board");
   const [hideMobile, setHideMobile] = useState(false);
   const [dragKey, setDragKey] = useState<string | null>(null);
   const [over, setOver] = useState<string | null>(null);
@@ -72,12 +72,25 @@ export default function Board({ selected, onSelect, query }: { selected: string 
   const move = async (key: string, stage: Stage | null) => {
     const v = rows?.find((x) => x.key === key);
     if (!v || (stage && v.stage === stage)) return;
+    // Section ULTRA : le code est demandé une fois, puis gardé dans ce navigateur.
+    const ultra = stage === "ultra" || v.stage === "ultra";
+    let code = ultra ? localStorage.getItem("radar-ultra") : null;
+    if (ultra && !code) {
+      code = prompt("Code ULTRA (seul son détenteur peut mettre ou retirer une carte de cette section) :");
+      if (!code) return;
+    }
     // Affichage immédiat, puis enregistrement
     setRows((list) => (list ?? []).map((x) => (x.key === key ? { ...x, stage: stage ?? x.stage, stageManual: !!stage } : x)));
-    await fetch("/api/visitors/stage", {
-      method: "POST", headers: { "content-type": "application/json" },
+    const res = await fetch("/api/visitors/stage", {
+      method: "POST", headers: { "content-type": "application/json", ...(code ? { "x-ultra-key": code } : {}) },
       body: JSON.stringify({ key, stage, companyId: v.companyId }),
     });
+    if (ultra && res.ok && code) localStorage.setItem("radar-ultra", code);
+    if (!res.ok) {
+      const d = await res.json().catch(() => ({}));
+      if (d.ultra) localStorage.removeItem("radar-ultra");
+      alert(d.error || "Déplacement refusé");
+    }
     load();
   };
 
@@ -117,7 +130,9 @@ export default function Board({ selected, onSelect, query }: { selected: string 
           {HIDDEN_STAGES.map((s) => (
             <button key={s.id} className={`${tab === s.id ? "on" : ""} ${over === s.id ? "drop-on" : ""}`}
               onClick={() => setTab(s.id)} {...dropProps(s.id)}
-              title={s.id === "notoriete"
+              title={s.id === "ultra"
+                ? "Section réservée : seul le détenteur du code ULTRA peut y mettre ou en retirer une carte. Tout le monde peut la voir."
+                : s.id === "notoriete"
                 ? "Venus d'une campagne de notoriété (vidéo) sans autre signe d'intérêt. Ils remontent dans le tableau dès qu'ils reviennent ou regardent un espace."
                 : s.id === "supprime"
                   ? "Cartes supprimées du tableau. Les visites restent enregistrées ; une carte peut être restaurée depuis son menu « … »."
@@ -284,13 +299,16 @@ function CardMenu({ v, onMove }: { v: VisitorRow; onMove: (stage: Stage | null) 
       <button className="vcard-dots" aria-label="Actions sur la carte" title="Actions" onClick={() => setOpen((o) => !o)}>⋯</button>
       {open && (
         <div className="menu-pop" role="menu">
-          {inBin ? (
+          {v.stage === "ultra" ? (
+            <button role="menuitem" onClick={(e) => act(e, null)}>Retirer d&apos;ULTRA (code demandé)</button>
+          ) : inBin ? (
             <button role="menuitem" onClick={(e) => act(e, null)}>Restaurer la carte</button>
           ) : (
             <>
               {STAGES.filter((s) => s.id !== v.stage).map((s) => (
                 <button key={s.id} role="menuitem" onClick={(e) => act(e, s.id)}>Déplacer vers « {s.label} »</button>
               ))}
+              <button role="menuitem" onClick={(e) => act(e, "ultra")}>Mettre dans ULTRA (code demandé)</button>
               {v.stage !== "archive" && <button role="menuitem" onClick={(e) => act(e, "archive")}>Archiver</button>}
               <hr />
               <button role="menuitem" className="danger"

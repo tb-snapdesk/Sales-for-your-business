@@ -72,6 +72,8 @@ export interface Store {
   setSetting(key: string, value: string): Promise<void>;
   /** Colonne choisie à la main pour un visiteur (null : retour au classement automatique). */
   setVisitorStage(key: string, stage: Stage | null): Promise<void>;
+  /** Colonne choisie à la main pour un visiteur, s'il y en a une. */
+  getVisitorStage(key: string): Promise<Stage | null>;
 }
 
 /** Qui a identifié une visite : le Radar lui-même, ou Leadfeeder (visite anonyme nommée par Leadfeeder). */
@@ -530,6 +532,11 @@ function pgStore(url: string): Store {
         await sql.query(`update visitor_stages set stage = 'auto', updated_at = now() where key = $1`, [key]);
       }
     },
+    async getVisitorStage(key) {
+      await migrate();
+      const [r] = await sql.query(`select stage from visitor_stages where key = $1 and stage <> 'auto'`, [key]);
+      return (r?.stage as Stage) ?? null;
+    },
     async contactByEmail(email) {
       await migrate();
       const [r] = await sql.query(`select * from contacts where lower(email) = lower($1) order by created_at limit 1`, [email]);
@@ -827,6 +834,9 @@ function memoryStore(): Store {
     },
     async setVisitorStage(key, stage) {
       if (stage) stages.set(key, stage); else stages.delete(key);
+    },
+    async getVisitorStage(key) {
+      return stages.get(key) ?? null;
     },
     async contactByEmail(email) {
       return contacts.find((c) => c.email.toLowerCase() === email.toLowerCase()) ?? null;
