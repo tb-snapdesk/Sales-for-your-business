@@ -170,6 +170,8 @@ export const STAGES = [
   { id: "contacte", label: "Déjà contactés", hint: "Pris en charge par un commercial" },
 ] as const;
 export const HIDDEN_STAGES = [
+  // Section réservée : seul le détenteur du code ULTRA (variable ULTRA_PASSWORD) peut y mettre ou en retirer une carte.
+  { id: "ultra", label: "ULTRA" },
   { id: "notoriete", label: "Notoriété (vidéo UGC)" },
   { id: "archive", label: "Archivés" },
   { id: "supprime", label: "Corbeille" },
