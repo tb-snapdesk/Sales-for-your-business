@@ -147,7 +147,7 @@ export async function syncLeadfeeder(days = 7): Promise<SyncReport> {
           // IP déjà apprise pour une autre société : learnIp la marque « partagée », elle ne nomme plus personne.
           // On ne retient pas une adresse qui ne peut pas désigner une entreprise (mobile, VPN, serveur, Wi-Fi partagé…).
           const net = await identifyIp(m.ip).catch(() => null);
-          const doubt = sharedNetwork(net?.category, `${net?.network ?? ""} ${net?.name ?? ""}`);
+          const doubt = sharedNetwork(net?.category, `${net?.network ?? ""} ${net?.name ?? ""}`, m.device);
           if (!doubt) await store.learnIp(m.ip, target.key, "Leadfeeder", person);
         }
       }

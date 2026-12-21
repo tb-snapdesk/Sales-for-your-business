@@ -63,7 +63,7 @@ export interface ProofInput {
   companyId: string;
   company: Co;
   contacts: Person[];
-  visits: { ip: string | null; foundBy?: string | null; resolvedBy?: string | null; netCategory?: string | null; netName?: string | null }[];
+  visits: { ip: string | null; foundBy?: string | null; resolvedBy?: string | null; netCategory?: string | null; netName?: string | null; device?: string | null }[];
   ipSource: (ip: string) => { source: string; manual: boolean } | null;
 }
 
@@ -71,7 +71,7 @@ export interface ProofInput {
  * Adresse qui ne peut pas désigner une entreprise précise, d'après le registre et la base IP
  * (mobile, VPN, serveur, passerelle de sécurité, Wi-Fi partagé, adresse qui change). Renvoie la raison, sinon null.
  */
-export function sharedNetwork(category: string | null | undefined, netName: string | null | undefined): string | null {
+export function sharedNetwork(category: string | null | undefined, netName: string | null | undefined, device?: string | null): string | null {
   const n = netName ?? "";
   if (category === "vpn") return "un VPN";
   if (/zscaler|netskope/i.test(n)) return "une passerelle de sécurité partagée par de nombreuses entreprises";
@@ -82,6 +82,10 @@ export function sharedNetwork(category: string | null | undefined, netName: stri
     return "un réseau mobile, partagé entre de très nombreux abonnés";
   }
   if (/\bdyn\b|dynamic/i.test(n)) return "une box dont l'adresse change régulièrement";
+  // Téléphone ou tablette hors réseau d'entreprise : connexion personnelle (4G, Wi-Fi du domicile), pas celle d'un bureau.
+  if ((device === "mobile" || device === "tablette") && category !== "entreprise" && category !== "education" && category !== "public") {
+    return "un téléphone ou une tablette sur une connexion grand public";
+  }
   return null;
 }
 
@@ -109,7 +113,7 @@ export function proofOf(i: ProofInput): { proof: Proof; why: string } {
   }
   if (i.visits.some((v) => v.foundBy === "leadfeeder" || /leadfeeder/i.test(v.resolvedBy ?? "")) || hints.some((h) => /leadfeeder/i.test(h.source))) {
     const lf = i.visits.filter((v) => v.foundBy === "leadfeeder");
-    const doubts = lf.map((v) => sharedNetwork(v.netCategory, v.netName));
+    const doubts = lf.map((v) => sharedNetwork(v.netCategory, v.netName, v.device));
     if (lf.length && doubts.every(Boolean)) {
       return { proof: "a_verifier", why: `Nommée par Leadfeeder seul, mais l'adresse IP est ${doubts[0]} : elle ne peut pas désigner une entreprise précise.` };
     }
