@@ -1,4 +1,4 @@
-import { neon } from "@neondatabase/serverless";
+import { connect, databaseUrl } from "./sql";
 import { computeScore, keyPagesRegex } from "./score";
 import { classify } from "./stage";
 import { CATEGORY_LABEL, type NetCategory } from "./ipbase";
@@ -323,7 +323,7 @@ const SCHEMA = [
 export const ipRetentionDays = () => Math.max(1, Number(process.env.IP_RETENTION_DAYS) || 30);
 
 function pgStore(url: string): Store {
-  const sql = neon(url);
+  const sql = connect(url)!;
   let ready: Promise<unknown> | null = null;
   const migrate = () =>
     (ready ??= (async () => { for (const q of SCHEMA) await sql.query(q); })().catch((e) => {
@@ -1027,7 +1027,7 @@ function seed(
 const g = globalThis as unknown as { __radarStore?: Store };
 export function getStore(): Store {
   if (!g.__radarStore) {
-    g.__radarStore = process.env.DATABASE_URL ? pgStore(process.env.DATABASE_URL) : memoryStore();
+    g.__radarStore = databaseUrl() ? pgStore(databaseUrl()) : memoryStore();
   }
   return g.__radarStore;
 }

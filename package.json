@@ -12,12 +12,15 @@
     "@neon/config": "^1.14.18",
     "@neon/env": "^2.1.21",
     "@neondatabase/serverless": "^1.2.2",
+    "@vercel/functions": "^4.0.7",
     "next": "^16.5.1",
+    "pg": "^8.23.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
     "@types/node": "^22",
+    "@types/pg": "^8.23.1",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "tsx": "^4.23.15",

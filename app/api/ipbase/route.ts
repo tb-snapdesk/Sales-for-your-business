@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { neon } from "@neondatabase/serverless";
+import { connect } from "@/lib/sql";
 import { ASN_PARTS, ipbaseStats, networkOf, rdapCacheGet, refreshAsnPart, refreshLists, refreshPeeringDb, CATEGORY_LABEL, type NetCategory } from "@/lib/ipbase";
 import { identifyIp } from "@/lib/enrich";
 import { getStore } from "@/lib/db";
@@ -33,8 +33,8 @@ export async function GET(req: NextRequest) {
   }
   const stats = await ipbaseStats();
   let measure: { layer: string; identified: boolean; visits: number }[] = [];
-  if (process.env.DATABASE_URL) {
-    const sql = neon(process.env.DATABASE_URL);
+  const sql = connect();
+  if (sql) {
     const rows = await sql.query(
       `select p.resolved_by, p.net_category, not c.is_isp as identified, count(*)::int n
        from pageviews p join companies c on c.id = p.company_id
