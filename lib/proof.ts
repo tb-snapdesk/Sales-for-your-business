@@ -111,13 +111,17 @@ export function proofOf(i: ProofInput): { proof: Proof; why: string } {
   if (i.visits.some((v) => /registre|DNS inverse/i.test(v.resolvedBy ?? "") || (v.resolvedBy === "rdap" && v.foundBy === "radar"))) {
     return { proof: "certain", why: "Adresse IP enregistrée au registre internet au nom de cette entreprise." };
   }
-  if (i.visits.some((v) => v.foundBy === "leadfeeder" || /leadfeeder/i.test(v.resolvedBy ?? "")) || hints.some((h) => /leadfeeder/i.test(h.source))) {
-    const lf = i.visits.filter((v) => v.foundBy === "leadfeeder");
-    const doubts = lf.map((v) => sharedNetwork(v.netCategory, v.netName, v.device));
-    if (lf.length && doubts.every(Boolean)) {
-      return { proof: "a_verifier", why: `Nommée par Leadfeeder seul, mais l'adresse IP est ${doubts[0]} : elle ne peut pas désigner une entreprise précise.` };
+  // Leadfeeder et Snitcher devinent l'entreprise d'après l'adresse IP : « probable » au mieux, même s'ils sont d'accord.
+  const byTool = (v: ProofInput["visits"][number]) => v.foundBy === "leadfeeder" || v.foundBy === "snitcher";
+  if (i.visits.some((v) => byTool(v) || /leadfeeder|snitcher/i.test(v.resolvedBy ?? "")) || hints.some((h) => /leadfeeder|snitcher/i.test(h.source))) {
+    const tools = i.visits.filter(byTool);
+    const who = [...new Set(tools.map((v) => (v.foundBy === "snitcher" ? "Snitcher" : "Leadfeeder")))];
+    const label = who.length > 1 ? "Leadfeeder et Snitcher" : `${who[0] ?? "Leadfeeder"} seul`;
+    const doubts = tools.map((v) => sharedNetwork(v.netCategory, v.netName, v.device));
+    if (tools.length && doubts.every(Boolean)) {
+      return { proof: "a_verifier", why: `Nommée par ${label}, mais l'adresse IP est ${doubts[0]} : elle ne peut pas désigner une entreprise précise.` };
     }
-    return { proof: "probable", why: "Nommée par Leadfeeder seul, d'après l'adresse IP : aucune preuve directe. Plusieurs sociétés peuvent partager cette adresse." };
+    return { proof: "probable", why: `Nommée par ${label}, d'après l'adresse IP : aucune preuve directe. Plusieurs sociétés peuvent partager cette adresse.` };
   }
   return { proof: "probable", why: "Identifiée d'après l'adresse IP, avant le suivi des preuves." };
 }
