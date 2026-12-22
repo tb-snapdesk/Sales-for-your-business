@@ -1,5 +1,6 @@
 "use client";
 
+import { usePoll } from "./use-poll";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { HIDDEN_STAGES, STAGES, type Stage, type VisitorRow } from "@/lib/types";
 import { NameIp } from "./reach";
@@ -30,6 +31,7 @@ export default function Board({ selected, onSelect, query }: { selected: string 
   const [dragKey, setDragKey] = useState<string | null>(null);
   const [over, setOver] = useState<string | null>(null);
   const [lf, setLf] = useState<{ on: boolean; busy: boolean; msg: string }>({ on: false, busy: false, msg: "" });
+  const [sn, setSn] = useState<{ on: boolean; busy: boolean; msg: string }>({ on: false, busy: false, msg: "" });
   const [traffic, setTraffic] = useState<{ visitors: number; pageviews: number; hidden: number; minPages: number } | null>(null);
 
   const load = useCallback(
@@ -37,14 +39,11 @@ export default function Board({ selected, onSelect, query }: { selected: string 
       setRows(d.visitors ?? []);
       setTraffic(d.traffic ?? null);
       setLf((x) => ({ ...x, on: !!d.leadfeeder }));
+      setSn((x) => ({ ...x, on: !!d.snitcher }));
     }),
     [],
   );
-  useEffect(() => {
-    load();
-    const t = setInterval(load, 30000);
-    return () => clearInterval(t);
-  }, [load]);
+  usePoll(load);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -144,9 +143,25 @@ export default function Board({ selected, onSelect, query }: { selected: string 
               {lf.busy ? "Synchronisation…" : "Synchroniser Leadfeeder"}
             </button>
           )}
+          {sn.on && (
+            <button className="ghost" disabled={sn.busy}
+              title="Lit les visites Snitcher et nomme les anonymes correspondants (fait aussi automatiquement toutes les 30 min)."
+              onClick={async () => {
+                setSn((x) => ({ ...x, busy: true, msg: "" }));
+                const res = await fetch("/api/snitcher", { method: "POST" });
+                const d = await res.json().catch(() => ({}));
+                setSn((x) => ({ ...x, busy: false, msg: res.ok
+                  ? `Snitcher : ${d.companies?.length ?? 0} entreprise(s), ${d.matchedVisits ?? 0} visite(s) retrouvée(s) ici.${d.complete === false ? " La suite au prochain passage." : ""}`
+                  : d.error || "Erreur Snitcher" }));
+                load();
+              }}>
+              {sn.busy ? "Synchronisation…" : "Synchroniser Snitcher"}
+            </button>
+          )}
         </div>
       </section>
       {lf.msg && <p className="small" style={{ margin: "0 0 8px" }}>{lf.msg}</p>}
+      {sn.msg && <p className="small" style={{ margin: "0 0 8px" }}>{sn.msg}</p>}
       {traffic && (
         <p className="muted small" style={{ margin: "0 0 8px" }}>
           90 derniers jours : <b>{traffic.visitors}</b> visiteurs, <b>{traffic.pageviews}</b> pages vues.{" "}
@@ -219,6 +234,7 @@ function VisitorCard({
           {v.proof && <span className={`proof proof-${v.proof}`} title={v.proofWhy}>{v.proof === "certain" ? "✓ " : v.proof === "a_verifier" ? "⚠ " : "? "}{PROOF_LABEL[v.proof]}</span>}
           {v.hubspotId && <span className="pill pill-hs" title={v.hsOwner ? `Dans HubSpot, suivi par ${v.hsOwner}` : "Déjà dans HubSpot"}>HubSpot</span>}
           {v.foundBy === "leadfeeder" && <span className="pill pill-lf" title={lfTitle}>Leadfeeder</span>}
+          {v.foundBy === "snitcher" && <span className="pill pill-sn" title={lfTitle.replaceAll("Leadfeeder", "Snitcher")}>Snitcher</span>}
           {v.foundBy === "radar" && <span className="pill pill-radar" title="Identifié par le Radar lui-même, avant Leadfeeder">Radar SK</span>}
         </div>
         <span className="vcard-time" title={new Date(v.lastSeen).toLocaleString("fr-FR")}>{deviceIcon(v.device)} {timeAgo(v.lastSeen)}</span>
@@ -321,7 +337,7 @@ export function RadarAlso({ v }: { v: VisitorRow }) {
   return v.radarToo
     ? <span className="pill pill-radar-too" title="Le Radar l'a aussi reconnu par ses propres moyens (registre, base IP), sur une autre visite">Radar aussi</span>
     : <span className="pill pill-radar-no"
-        title={`Le Radar a vu la visite sans pouvoir la nommer${v.radarSawAs ? ` (réseau : ${v.radarSawAs})` : ""} : seul Leadfeeder l'a reconnu`}>
+        title={`Le Radar a vu la visite sans pouvoir la nommer${v.radarSawAs ? ` (réseau : ${v.radarSawAs})` : ""} : seul ${v.foundBy === "snitcher" ? "Snitcher" : "Leadfeeder"} l'a reconnu`}>
         Pas vu par le Radar
       </span>;
 }

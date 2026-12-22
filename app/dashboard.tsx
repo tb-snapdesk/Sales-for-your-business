@@ -1,5 +1,6 @@
 "use client";
 
+import { usePoll } from "./use-poll";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { STATUSES, type CompanyRow, type PageviewRow, type Status, type VisitorRow } from "@/lib/types";
 import HubSpotPanel from "./hubspot-panel";
@@ -55,11 +56,7 @@ export default function Dashboard({ hubspotPortalId }: { hubspotPortalId: string
     setLoading(false);
   }, [includeIsp]);
 
-  useEffect(() => {
-    load();
-    const t = setInterval(load, 30000);
-    return () => clearInterval(t);
-  }, [load]);
+  usePoll(load);
 
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -242,11 +239,7 @@ function Visitors({ selected, onSelect, query }: { selected: string | null; onSe
     }),
     [],
   );
-  useEffect(() => {
-    load();
-    const t = setInterval(load, 30000);
-    return () => clearInterval(t);
-  }, [load]);
+  usePoll(load);
 
   const list = (rows ?? [])
     .filter((v) => !onlyKnown || !v.isIsp)
@@ -310,7 +303,8 @@ function Visitors({ selected, onSelect, query }: { selected: string | null; onSe
                 ) : (
                   <div className="visitor-name">{v.companyName}
                     {v.foundBy === "leadfeeder" && <span className="pill pill-lf">Leadfeeder</span>}
-                    {v.foundBy === "leadfeeder" && <RadarAlso v={v} />}
+                    {v.foundBy === "snitcher" && <span className="pill pill-sn">Snitcher</span>}
+                    {(v.foundBy === "leadfeeder" || v.foundBy === "snitcher") && <RadarAlso v={v} />}
                     {v.foundBy === "radar" && <span className="pill pill-radar">Radar SK</span>}
                   </div>
                 )}

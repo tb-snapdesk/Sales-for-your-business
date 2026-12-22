@@ -75,8 +75,8 @@ export interface Store {
 }
 
 /** Qui a identifié une visite : le Radar lui-même, ou Leadfeeder (visite anonyme nommée par Leadfeeder). */
-export type FoundBy = "radar" | "leadfeeder";
-const foundByOf = (source: string): FoundBy => (/leadfeeder/i.test(source) ? "leadfeeder" : "radar");
+export type FoundBy = "radar" | "leadfeeder" | "snitcher";
+const foundByOf = (source: string): FoundBy => (/leadfeeder/i.test(source) ? "leadfeeder" : /snitcher/i.test(source) ? "snitcher" : "radar");
 
 export type VisitorCompany = {
   name: string; isIsp: boolean; city: string | null; domain: string | null; status: Status; hubspotId: string | null;
@@ -139,13 +139,13 @@ export function buildVisitors(
     // Leadfeeder : le Radar l'a-t-il aussi reconnu de lui-même, et comment voyait-il la visite ?
     let radarToo = false;
     let radarSawAs: string | null = null;
-    if (foundBy === "leadfeeder") {
+    if (foundBy === "leadfeeder" || foundBy === "snitcher") {
       for (const p of list) {
         if (companies.get(p.companyId)?.isIsp ?? true) continue;
         // Seule une reconnaissance par ses propres moyens compte : pas un navigateur ou une IP que Leadfeeder lui a appris,
         // ni une visite d'avant le suivi (source inconnue).
-        if ((p.foundBy ?? "radar") === "radar" && p.resolvedBy && !/leadfeeder|historique|apprise/i.test(p.resolvedBy)) radarToo = true;
-        if (p.foundBy === "leadfeeder" && p.netCategory && !radarSawAs) radarSawAs = CATEGORY_LABEL[p.netCategory as NetCategory] ?? null;
+        if ((p.foundBy ?? "radar") === "radar" && p.resolvedBy && !/leadfeeder|snitcher|historique|apprise/i.test(p.resolvedBy)) radarToo = true;
+        if (p.foundBy === foundBy && p.netCategory && !radarSawAs) radarSawAs = CATEGORY_LABEL[p.netCategory as NetCategory] ?? null;
       }
     }
     const pr = isIsp || !c ? null : proofOf({
