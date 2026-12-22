@@ -1,4 +1,4 @@
-import { neon } from "@neondatabase/serverless";
+import { connect, type Sql } from "./sql";
 import type { IpIdentity } from "./types";
 
 /**
@@ -86,10 +86,9 @@ const SCHEMA = [
   `create table if not exists ipbase_meta (key text primary key, value text not null, updated_at timestamptz not null default now())`,
 ];
 
-type Sql = ReturnType<typeof neon<false, false>>;
 const g = globalThis as unknown as { __ipbaseSql?: Sql | null; __ipbaseReady?: Promise<unknown> | null };
 function db(): Sql | null {
-  if (g.__ipbaseSql === undefined) g.__ipbaseSql = process.env.DATABASE_URL ? neon(process.env.DATABASE_URL) : null;
+  if (g.__ipbaseSql === undefined) g.__ipbaseSql = connect();
   return g.__ipbaseSql;
 }
 async function ready(sql: Sql) {
@@ -216,9 +215,9 @@ export async function refreshLists(): Promise<Record<string, number | string>> {
       if (!nets.length) throw new Error("liste vide");
       // Remplacement de la liste de cette source (données de référence, pas l'historique du Radar).
       await sql.transaction([
-        sql.query(`delete from ip_lists where source = $1`, [l.source]),
-        sql.query(`insert into ip_lists (net, kind, source) select n::cidr, $2, $3 from unnest($1::text[]) n
-                   on conflict (net, kind) do update set source = excluded.source`, [nets, l.kind, l.source]),
+        [`delete from ip_lists where source = $1`, [l.source]],
+        [`insert into ip_lists (net, kind, source) select n::cidr, $2, $3 from unnest($1::text[]) n
+                   on conflict (net, kind) do update set source = excluded.source`, [nets, l.kind, l.source]],
       ]);
       report[l.source] = nets.length;
     } catch (e) {
@@ -302,12 +301,12 @@ export async function refreshAsnPart(part: number): Promise<{ part: number; rows
   const done = part >= ASN_PARTS - 1;
   if (done) {
     await sql.transaction([
-      sql.query(`drop table if exists ip_asn_old`),
-      sql.query(`alter table ip_asn rename to ip_asn_old`),
-      sql.query(`alter index if exists ip_asn_pkey rename to ip_asn_old_pkey`),
-      sql.query(`alter table ip_asn_next rename to ip_asn`),
-      sql.query(`alter index ip_asn_next_pkey rename to ip_asn_pkey`),
-      sql.query(`drop table ip_asn_old`),
+      [`drop table if exists ip_asn_old`],
+      [`alter table ip_asn rename to ip_asn_old`],
+      [`alter index if exists ip_asn_pkey rename to ip_asn_old_pkey`],
+      [`alter table ip_asn_next rename to ip_asn`],
+      [`alter index ip_asn_next_pkey rename to ip_asn_pkey`],
+      [`drop table ip_asn_old`],
     ]);
     await setMeta(sql, "iptoasn_updated", new Date().toISOString());
   }
