@@ -37,7 +37,7 @@ export default function Dashboard({ hubspotPortalId }: { hubspotPortalId: string
   const [mode, setMode] = useState<string>("");
   const [loading, setLoading] = useState(true);
   const [includeIsp, setIncludeIsp] = useState(false);
-  const [filter, setFilter] = useState<Status | "all" | "relances">("all");
+  const [filter, setFilter] = useState<Status | "all" | "relances" | "semaine" | "chaudes">("all");
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
   const [view, setView] = useState<"tableau" | "entreprises" | "visiteurs">("tableau");
@@ -64,6 +64,8 @@ export default function Dashboard({ hubspotPortalId }: { hubspotPortalId: string
       .filter((c) =>
         filter === "all" ? true
         : filter === "relances" ? isDueSoon(c.nextFollowUp)
+        : filter === "semaine" ? !c.isIsp && new Date(c.lastSeen).getTime() > Date.now() - 7 * 86_400_000
+        : filter === "chaudes" ? !c.isIsp && c.score >= 60 && (c.status === "nouveau" || c.status === "a_contacter")
         : c.status === filter)
       .filter((c) => !q || `${c.name} ${c.domain ?? ""} ${c.city ?? ""}`.toLowerCase().includes(q))
       .sort((a, b) => b.score - a.score || b.lastSeen.localeCompare(a.lastSeen));
@@ -113,11 +115,18 @@ export default function Dashboard({ hubspotPortalId }: { hubspotPortalId: string
       <EmailLinks />
 
       <section className="kpis">
-        <div className="kpi"><span className="kpi-v">{counts.week}</span><span className="kpi-l">Entreprises vues (7 j)</span></div>
-        <div className="kpi"><span className="kpi-v">{counts.hot}</span><span className="kpi-l">Chaudes, pas encore contactées</span></div>
-        <div className="kpi"><span className="kpi-v">{counts.searching}</span><span className="kpi-l">En recherche de bureau</span></div>
+        {([
+          ["semaine", counts.week, "Entreprises vues (7 j)"],
+          ["chaudes", counts.hot, "Chaudes, pas encore contactées"],
+          ["en_recherche", counts.searching, "En recherche de bureau"],
+        ] as const).map(([f, n, label]) => (
+          <button key={f} className={`kpi kpi-btn ${view === "entreprises" && filter === f ? "on" : ""}`} title="Voir la liste des entreprises"
+            onClick={() => { const off = view === "entreprises" && filter === f; setFilter(off ? "all" : f); setView("entreprises"); }}>
+            <span className="kpi-v">{n}</span><span className="kpi-l">{label}</span>
+          </button>
+        ))}
         <button className={`kpi kpi-btn ${counts.due ? "kpi-alert" : ""} ${filter === "relances" ? "on" : ""}`}
-          onClick={() => setFilter(filter === "relances" ? "all" : "relances")} title="Afficher les entreprises à relancer">
+          onClick={() => { setFilter(filter === "relances" ? "all" : "relances"); setView("entreprises"); }} title="Afficher les entreprises à relancer">
           <span className="kpi-v">{counts.due}</span><span className="kpi-l">Relances à faire (aujourd&apos;hui ou en retard)</span>
         </button>
       </section>
@@ -150,6 +159,11 @@ export default function Dashboard({ hubspotPortalId }: { hubspotPortalId: string
           <button className={filter === "all" ? "on" : ""} onClick={() => setFilter("all")}>
             Toutes <span className="n">{companies.length}</span>
           </button>
+          {(filter === "semaine" || filter === "chaudes" || filter === "relances") && (
+            <button className="on">
+              {filter === "semaine" ? "Vues ces 7 jours" : filter === "chaudes" ? "Chaudes" : "Relances"} <span className="n">{visible.length}</span>
+            </button>
+          )}
           {STATUSES.map((s) => (
             <button key={s.id} className={filter === s.id ? "on" : ""} onClick={() => setFilter(s.id)}>
               {s.label} <span className="n">{companies.filter((c) => c.status === s.id).length}</span>
@@ -192,6 +206,11 @@ export default function Dashboard({ hubspotPortalId }: { hubspotPortalId: string
                     {c.name}
                     {c.isIsp && <span className="pill">FAI</span>}
                     {c.hubspotId && <span className="pill pill-hs" title="Liée à HubSpot">HubSpot</span>}
+                    {!c.isIsp && c.pageviews === 0 && (
+                      <span className="pill pill-lf" title="Vue par Leadfeeder ou Snitcher, mais le Radar n'a pas retrouvé la visite (pas de pages enregistrées)">
+                        Vue par Leadfeeder / Snitcher seulement
+                      </span>
+                    )}
                   </div>
                   <div className="muted small">
                     {c.domain ?? c.network ?? ""}
