@@ -30,16 +30,10 @@ export default function Board({ selected, onSelect, query }: { selected: string 
   const [hideMobile, setHideMobile] = useState(false);
   const [dragKey, setDragKey] = useState<string | null>(null);
   const [over, setOver] = useState<string | null>(null);
-  const [lf, setLf] = useState<{ on: boolean; busy: boolean; msg: string }>({ on: false, busy: false, msg: "" });
-  const [sn, setSn] = useState<{ on: boolean; busy: boolean; msg: string }>({ on: false, busy: false, msg: "" });
-  const [traffic, setTraffic] = useState<{ visitors: number; pageviews: number; hidden: number; minPages: number } | null>(null);
 
   const load = useCallback(
     () => fetch("/api/visitors", { cache: "no-store" }).then((r) => r.json()).then((d) => {
       setRows(d.visitors ?? []);
-      setTraffic(d.traffic ?? null);
-      setLf((x) => ({ ...x, on: !!d.leadfeeder }));
-      setSn((x) => ({ ...x, on: !!d.snitcher }));
     }),
     [],
   );
@@ -128,46 +122,8 @@ export default function Board({ selected, onSelect, query }: { selected: string 
         </div>
         <div className="toolbar-right">
           {tab === "anonymes" && <label className="check"><input type="checkbox" checked={hideMobile} onChange={(e) => setHideMobile(e.target.checked)} /> Sans les téléphones</label>}
-          {lf.on && (
-            <button className="ghost" disabled={lf.busy}
-              title="Lit les visites Leadfeeder des 7 derniers jours et nomme les anonymes correspondants (fait aussi automatiquement toutes les 30 min)."
-              onClick={async () => {
-                setLf((x) => ({ ...x, busy: true, msg: "" }));
-                const res = await fetch("/api/leadfeeder", { method: "POST" });
-                const d = await res.json().catch(() => ({}));
-                setLf((x) => ({ ...x, busy: false, msg: res.ok
-                  ? `Leadfeeder : ${d.companies?.length ?? 0} entreprise(s), ${d.matchedVisits ?? 0} visite(s) retrouvée(s) ici.`
-                  : d.error || "Erreur Leadfeeder" }));
-                load();
-              }}>
-              {lf.busy ? "Synchronisation…" : "Synchroniser Leadfeeder"}
-            </button>
-          )}
-          {sn.on && (
-            <button className="ghost" disabled={sn.busy}
-              title="Lit les visites Snitcher et nomme les anonymes correspondants (fait aussi automatiquement toutes les 30 min)."
-              onClick={async () => {
-                setSn((x) => ({ ...x, busy: true, msg: "" }));
-                const res = await fetch("/api/snitcher", { method: "POST" });
-                const d = await res.json().catch(() => ({}));
-                setSn((x) => ({ ...x, busy: false, msg: res.ok
-                  ? `Snitcher : ${d.companies?.length ?? 0} entreprise(s), ${d.matchedVisits ?? 0} visite(s) retrouvée(s) ici.${d.complete === false ? " La suite au prochain passage." : ""}`
-                  : d.error || "Erreur Snitcher" }));
-                load();
-              }}>
-              {sn.busy ? "Synchronisation…" : "Synchroniser Snitcher"}
-            </button>
-          )}
         </div>
       </section>
-      {lf.msg && <p className="small" style={{ margin: "0 0 8px" }}>{lf.msg}</p>}
-      {sn.msg && <p className="small" style={{ margin: "0 0 8px" }}>{sn.msg}</p>}
-      {traffic && (
-        <p className="muted small" style={{ margin: "0 0 8px" }}>
-          90 derniers jours : <b>{traffic.visitors}</b> visiteurs, <b>{traffic.pageviews}</b> pages vues.{" "}
-          {traffic.hidden > 0 && <>Dont <b>{traffic.hidden}</b> anonymes de moins de {traffic.minPages} pages, comptés ici mais sans fiche.</>}
-        </p>
-      )}
       {rows === null && <p className="muted">Chargement…</p>}
 
       {rows !== null && tab === "board" && (
@@ -180,11 +136,10 @@ export default function Board({ selected, onSelect, query }: { selected: string 
                   <span className="col-title">{s.label}</span>
                   <span className="col-n">{list.length}</span>
                 </header>
-                <p className="col-hint">{s.hint}</p>
                 <div className="col-cards">
                   {list.slice(0, PER_COLUMN).map(card)}
                   {list.length > PER_COLUMN && <p className="muted small">+ {list.length - PER_COLUMN} autres (affinez avec la recherche)</p>}
-                  {!list.length && <p className="col-empty">Glissez une carte ici</p>}
+                  {!list.length && <p className="col-empty">—</p>}
                 </div>
               </section>
             );
@@ -194,7 +149,6 @@ export default function Board({ selected, onSelect, query }: { selected: string 
 
       {rows !== null && tab === "anonymes" && (
         <>
-          <p className="muted small">On ne sait pas de quelle entreprise viennent ces visiteurs (box internet, 4G). Si vous reconnaissez l&apos;un d&apos;eux, nommez-le : il passera dans « Entreprises ».</p>
           <div className="hidden-grid">
             {anon.slice(0, 120).map(card)}
             {!anon.length && <p className="muted">Aucun visiteur anonyme.</p>}
@@ -221,63 +175,50 @@ function VisitorCard({
 }) {
   const person = v.people.find((p) => p.phone || p.email);
   const stop = (e: React.MouseEvent) => e.stopPropagation();
-  const why = v.signals.filter((x) => !/Sur téléphone|Déjà contacté/.test(x)).slice(0, 2);
-  const lfTitle = v.radarToo
-    ? "Nommé par Leadfeeder ; Snap Lead l'a aussi reconnu ensuite par ses propres moyens"
-    : `Nommé par Leadfeeder. Snap Lead avait vu la visite sans pouvoir la nommer${v.radarSawAs ? ` (${v.radarSawAs})` : ""}`;
+  const why = v.signals.filter((x) => !/Sur téléphone|Déjà contacté/.test(x)).slice(0, 1);
   return (
     <article className={`vcard ${selected ? "sel" : ""} ${dragging ? "dragging" : ""} ${v.isIsp ? "is-anon" : ""}`}
       draggable onDragStart={onDragStart} onDragEnd={onDragEnd} onClick={onOpen}>
       <div className="vcard-top">
         <div className="vcard-name">
           {v.isIsp ? <span className="anon">Anonyme</span> : v.companyName}
-          {v.proof && <span className={`proof proof-${v.proof}`} title={v.proofWhy}>{v.proof === "certain" ? "✓ " : v.proof === "a_verifier" ? "⚠ " : "? "}{PROOF_LABEL[v.proof]}</span>}
-          {v.hubspotId && <span className="pill pill-hs" title={v.hsOwner ? `Dans HubSpot, suivi par ${v.hsOwner}` : "Déjà dans HubSpot"}>HubSpot</span>}
-          {v.foundBy === "leadfeeder" && <span className="pill pill-lf" title={lfTitle}>Leadfeeder</span>}
-          {v.foundBy === "snitcher" && <span className="pill pill-sn" title={lfTitle.replaceAll("Leadfeeder", "Snitcher")}>Snitcher</span>}
-          {v.foundBy === "radar" && <span className="pill pill-radar" title="Identifié par Snap Lead lui-même, avant Leadfeeder">Snap Lead</span>}
+          {v.proof && <span className={`mark mark-${v.proof}`} title={`${PROOF_LABEL[v.proof]} : ${v.proofWhy}`}>{v.proof === "certain" ? "✓" : v.proof === "a_verifier" ? "!" : "?"}</span>}
+          {v.hubspotId && <span className="mark mark-hs" title={v.hsOwner ? `Dans HubSpot, suivi par ${v.hsOwner}` : "Déjà dans HubSpot"}>HS</span>}
         </div>
-        <span className="vcard-time" title={new Date(v.lastSeen).toLocaleString("fr-FR")}>{deviceIcon(v.device)} {timeAgo(v.lastSeen)}</span>
         <CardMenu v={v} onMove={onMove} />
       </div>
       <div className="vcard-sub">
-        {v.isIsp ? `via ${v.companyName}${v.city ? ` · ${v.city}` : ""}` : [v.headcount, v.city].filter(Boolean).join(" · ") || v.domain || ""}
+        <span title={new Date(v.lastSeen).toLocaleString("fr-FR")}>{deviceIcon(v.device)} {timeAgo(v.lastSeen)}</span>
+        {(v.isIsp ? [v.companyName, v.city] : [v.city || v.domain]).filter(Boolean).map((x) => <span key={x}> · {x}</span>)}
       </div>
 
       {why.length > 0 && (
         <ul className="chips">
-          {why.map((s) => <li key={s} className={chipClass(s)}>{s}</li>)}
+          {why.map((s) => <li key={s} className={/contact \/ devis|Revenu|Espace/.test(s) ? "chip chip-hot" : "chip"}>{s}</li>)}
         </ul>
       )}
 
       <div className="vcard-reach" onClick={v.isIsp ? stop : undefined}>
         {v.isIsp ? (
-          v.device === "mobile" ? <span className="muted">Sur téléphone : pas identifiable</span>
-            : v.ip ? <NameIp ip={v.ip} onNamed={onNamed} /> : <span className="muted">Pas identifiable</span>
+          v.device === "mobile" ? null
+            : v.ip ? <NameIp ip={v.ip} onNamed={onNamed} /> : null
         ) : person ? (
           <div className="reach-line">
-            <span>📞 <b>{person.name}</b>{person.jobtitle && <span className="muted"> · {person.jobtitle}</span>}</span>
+            <span><b>{person.name}</b>{person.jobtitle && <span className="muted"> · {person.jobtitle}</span>}</span>
             {person.phone && <a href={`tel:${person.phone.replace(/\s/g, "")}`} onClick={stop}>{person.phone}</a>}
             {!person.phone && person.email && <a href={`mailto:${person.email}`} onClick={stop}>{person.email}</a>}
           </div>
         ) : (
-          <button className="find-btn" onClick={(e) => { stop(e); onOpen(); }}>Trouver qui appeler →</button>
+          <button className="find-btn" onClick={(e) => { stop(e); onOpen(); }}>Qui appeler →</button>
         )}
       </div>
       {onReset && (
         <button className="link-btn vcard-reset" onClick={(e) => { stop(e); onReset(); }} title="Annuler le déplacement manuel">
-          déplacé à la main · remettre en automatique
+          ↺ auto
         </button>
       )}
     </article>
   );
-}
-
-function chipClass(s: string): string {
-  if (/contact \/ devis|Revenu|Espace/.test(s)) return "chip chip-hot";
-  if (/vidéo/.test(s)) return "chip chip-video";
-  if (/Pub|Quartier/.test(s)) return "chip chip-warm";
-  return "chip";
 }
 
 /** Menu « … » en haut à droite d'une carte : supprimer, archiver, déplacer, restaurer. */

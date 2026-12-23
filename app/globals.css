@@ -395,3 +395,66 @@ a { color: var(--accent); }
 .nav { position: sticky; top: 8px; z-index: 20; }
 .brand-mark::after { content: none; }
 html { scroll-behavior: smooth; scroll-padding-top: 90px; }
+
+/* ================= Snap Lead « app » : sobre, une seule couleur d'accent ================= */
+.app { padding-top: 16px; }
+.nav { gap: 18px; padding: 8px 10px 8px 18px; border-radius: 12px; margin: 0 0 18px; }
+.nav .brand-mark { font-size: 17px; }
+.nav-main { gap: 2px; background: rgba(255,255,255,.06); padding: 3px; border-radius: 999px; }
+.nav-main button, .nav-main a { font: inherit; font-size: 14px; font-weight: 500; color: #e9e1e3; background: none; border: 0; padding: 6px 16px; border-radius: 999px; cursor: pointer; text-decoration: none; }
+.nav-main button.on { background: var(--pink); color: var(--ink); }
+.nav-search { margin-left: auto; width: 280px; background: rgba(255,255,255,.08); border: 0; color: #fff; border-radius: 999px; padding: 7px 14px; }
+.nav-search::placeholder { color: #a89ea1; }
+
+.bar { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 14px; flex-wrap: wrap; }
+.bar-right { display: flex; gap: 14px; align-items: center; }
+.stats { display: flex; gap: 6px; flex-wrap: wrap; }
+.stat { font: inherit; font-size: 13px; color: var(--muted); background: var(--card); border: 1px solid var(--line); border-radius: 999px; padding: 6px 12px; cursor: pointer; }
+span.stat { cursor: default; }
+.stat b { color: var(--ink); font-size: 14px; margin-right: 2px; }
+.stat.on { border-color: var(--ink); color: var(--ink); }
+.stat.alert b { color: var(--accent); }
+.seg { display: flex; background: #efe8e3; border-radius: 999px; padding: 3px; }
+.seg button { font: inherit; font-size: 13px; border: 0; background: none; padding: 5px 14px; border-radius: 999px; cursor: pointer; color: var(--muted); }
+.seg button.on { background: var(--card); color: var(--ink); font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,.06); }
+.primary { border-radius: 999px; padding: 8px 18px; }
+.toast { display: inline-block; background: var(--ink); color: #fff; border-radius: 999px; padding: 6px 14px; font-size: 13px; margin: 0 0 12px; cursor: pointer; }
+
+/* Tableau : colonnes neutres, seule « Chauds » est marquée */
+.toolbar .tabs button { font-size: 13px; }
+.col { background: #f3eee9; border-color: transparent; }
+.col-title::before { background: #c9c0bb !important; }
+.col-chaud .col-title::before { background: var(--pink) !important; }
+.col-ultra { background: #f3eee9; border: 1px solid var(--ink); }
+.col-ultra .col-title { color: var(--ink); }
+.col-ultra .col-title::before { background: var(--ink) !important; }
+.col-empty { border: 0; color: #c9c0bb; padding: 10px; }
+.vcard { border-color: transparent; box-shadow: 0 1px 2px rgba(31,26,28,.06); }
+.vcard:hover { box-shadow: 0 2px 8px rgba(31,26,28,.10); }
+.chip, .chip-hot, .chip-warm, .chip-video { background: #f3eee9 !important; color: var(--muted) !important; border: 0 !important; }
+.chip-hot { background: var(--accent-soft) !important; color: var(--accent) !important; }
+.mark { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 9px; font-size: 11px; font-weight: 700; margin-left: 6px; vertical-align: 1px; }
+.mark-certain { background: var(--ink); color: #fff; }
+.mark-probable { background: #efe8e3; color: var(--muted); }
+.mark-a_verifier { background: var(--accent-soft); color: var(--accent); }
+.mark-hs { background: #efe8e3; color: var(--muted); font-weight: 600; }
+.pill, .pill-hs, .pill-lf, .pill-sn, .pill-radar, .pill-radar-too, .pill-radar-no { background: #efe8e3; color: var(--muted); border: 0; }
+.find-btn { background: none; color: var(--accent); padding: 4px 0; }
+.vcard-reset { font-size: 11px; color: var(--muted); }
+
+/* À qui écrire */
+.sl-table { background: var(--card); border-radius: 12px; overflow: hidden; }
+.sl-table th { background: #fcf9f7; }
+.sl-table tbody tr { cursor: pointer; }
+.sl-table tbody tr:hover { background: #fdf6f3; }
+.sl-table a { border: 0; }
+.sl-block { margin-top: 22px; }
+.sl-block h3 { display: flex; align-items: center; gap: 10px; text-transform: none; letter-spacing: 0; font-size: 14px; color: var(--ink); margin: 0 0 10px; }
+.chips-row { display: flex; gap: 6px; flex-wrap: wrap; }
+.chip-btn { font: inherit; font-size: 13px; background: var(--card); border: 1px solid var(--line); border-radius: 999px; padding: 5px 12px; cursor: pointer; color: var(--ink); text-decoration: none; }
+.chip-btn:hover { border-color: var(--ink); }
+.foot-links { margin-top: 40px; font-size: 12px; }
+.chip-hot { background: #f3eee9 !important; color: var(--ink) !important; }
+.vcard-name { flex: 1; min-width: 0; }
+.sl-block .link-btn { border: 0; background: none; color: var(--accent); font-size: 13px; padding: 0; text-decoration: none; }
+span.stat { font-size: 13px; }
