@@ -5,11 +5,9 @@ import type { Lead, LeadPackage, ToFind } from "@/lib/snaplead";
 
 type Data = {
   leads: Lead[]; toFind: ToFind[]; packages: LeadPackage[];
-  confirmedCompanies: number; inHubspot: number; unsureSite: number; apollo: boolean; hubspot: boolean; titles: string[];
+  confirmedCompanies: number; inHubspot: number; unsureSite: number; hubspot: boolean;
   error?: string;
 };
-type Candidate = { id: string; name: string; title: string | null; hasEmail: boolean };
-type Search = { status: "loading" | "done" | "error"; people?: Candidate[]; error?: string; added?: number };
 
 const date = (iso: string) => new Date(iso).toLocaleDateString("fr-FR", { day: "numeric", month: "short" });
 
@@ -29,12 +27,22 @@ function downloadCsv(pkg: LeadPackage) {
   URL.revokeObjectURL(a.href);
 }
 
+/** Liste des entreprises à compléter (nom, site), importable dans Apollo. */
+function downloadCompanies(list: ToFind[]) {
+  const q = (v: string) => `"${v.replace(/"/g, '""')}"`;
+  const lines = ["entreprise;site", ...list.map((c) => [c.companyName, c.domain].map(q).join(";"))];
+  const blob = new Blob(["\ufeff" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "snaplead-entreprises-a-completer.csv";
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+
 export default function SnapLead() {
   const [data, setData] = useState<Data | null>(null);
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [showPackaged, setShowPackaged] = useState(false);
-  const [searches, setSearches] = useState<Record<string, Search>>({});
-  const [chosen, setChosen] = useState<Record<string, Set<string>>>({});
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
 
@@ -44,7 +52,6 @@ export default function SnapLead() {
   const ready = useMemo(() => (data?.leads ?? []).filter((l) => !l.packageName), [data]);
   const shown = useMemo(() => (data?.leads ?? []).filter((l) => showPackaged || !l.packageName), [data, showPackaged]);
   const selectable = ready.filter((l) => l.hubspotChecked);
-  const credits = Object.values(chosen).reduce((n, s) => n + s.size, 0);
 
   const toggle = (set: Set<string>, id: string) => {
     const next = new Set(set);
@@ -68,36 +75,6 @@ export default function SnapLead() {
     load();
   };
 
-  const search = async (ids: string[]) => {
-    for (const id of ids) {
-      setSearches((s) => ({ ...s, [id]: { status: "loading" } }));
-      const res = await fetch("/api/apollo/search", {
-        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ companyId: id, titles: data!.titles }),
-      });
-      const d = await res.json().catch(() => ({}));
-      setSearches((s) => ({ ...s, [id]: res.ok ? { status: "done", people: d.people } : { status: "error", error: d.error || "Erreur Apollo" } }));
-    }
-  };
-
-  const reveal = async () => {
-    if (!confirm(`Révéler ${credits} e-mail${credits > 1 ? "s" : ""} ? Cela consomme environ ${credits} crédit${credits > 1 ? "s" : ""} Apollo.`)) return;
-    setBusy(true);
-    let total = 0;
-    for (const [companyId, ids] of Object.entries(chosen)) {
-      if (!ids.size) continue;
-      const res = await fetch("/api/apollo/reveal", {
-        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ companyId, ids: [...ids] }),
-      });
-      const d = await res.json().catch(() => ({}));
-      total += d.added?.length ?? 0;
-      setSearches((s) => ({ ...s, [companyId]: { ...s[companyId], added: d.added?.length ?? 0, error: res.ok ? undefined : d.error } }));
-    }
-    setChosen({});
-    setBusy(false);
-    setMsg(`${total} adresse${total > 1 ? "s" : ""} trouvée${total > 1 ? "s" : ""} avec Apollo. Elles apparaissent en haut une fois vérifiées dans HubSpot.`);
-    load();
-  };
-
   if (!data) return <p className="muted">Chargement…</p>;
   if (data.error) return <p className="sl-err">Erreur : {data.error}</p>;
 
@@ -113,7 +90,7 @@ export default function SnapLead() {
         </div>
         <div className="sl-stats">
           <div className="sl-stat"><b>{ready.length}</b><span>adresses prêtes</span></div>
-          <div className="sl-stat"><b>{data.toFind.length}</b><span>entreprises à compléter</span></div>
+          <div className="sl-stat"><b>{data.toFind.length}</b><span>entreprises sans adresse</span></div>
           <div className="sl-stat"><b>{data.packages.length}</b><span>packages créés</span></div>
         </div>
       </header>
@@ -133,7 +110,7 @@ export default function SnapLead() {
             <th>Personne</th><th>E-mail</th><th>Entreprise</th><th>Dernière visite</th><th>Origine</th>
           </tr></thead>
           <tbody>
-            {!shown.length && <tr><td colSpan={6} className="empty">Aucune adresse pour l&apos;instant. Complétez les entreprises ci-dessous avec Apollo.</td></tr>}
+            {!shown.length && <tr><td colSpan={6} className="empty">Aucune adresse pour l&apos;instant. Complétez les entreprises listées plus bas.</td></tr>}
             {shown.map((l) => (
               <tr key={l.email} className={l.packageName ? "done" : ""}>
                 <td><input type="checkbox" disabled={!!l.packageName || !l.hubspotChecked} checked={picked.has(l.email)}
@@ -176,52 +153,26 @@ export default function SnapLead() {
       </section>
 
       <section className="sl-card">
-        <h2><span className="sl-num">3</span>Trouver le DRH, le fondateur ou le CEO avec Apollo</h2>
+        <h2><span className="sl-num">3</span>Entreprises confirmées sans adresse</h2>
         <p className="muted small">
-          Entreprises confirmées, hors HubSpot, dont on connaît le site mais pas encore d&apos;e-mail. La recherche est gratuite ;
-          seuls les e-mails que vous choisissez de révéler consomment des crédits Apollo. Une adresse n&apos;est gardée que si elle
-          est au nom de domaine de l&apos;entreprise.
+          Entreprises confirmées, hors HubSpot, dont le site est sûr mais dont on n&apos;a pas encore d&apos;e-mail : à chercher dans Apollo
+          (DRH, fondateur, CEO). Les contacts ajoutés sur leur fiche du Radar, au nom de domaine de l&apos;entreprise, remontent ici automatiquement.
           {data.unsureSite > 0 && <> {data.unsureSite} entreprise{data.unsureSite > 1 ? "s" : ""} écartée{data.unsureSite > 1 ? "s" : ""} : site qui ne correspond pas à son nom (corrigez-le sur la fiche pour la faire apparaître).</>}
         </p>
-        {!data.apollo && <p className="sl-err">Apollo n&apos;est pas branché (variable APOLLO_API_KEY dans Vercel).</p>}
         <div className="sl-find">
           {!data.toFind.length && <p className="empty">Toutes les entreprises confirmées ont déjà une adresse.</p>}
-          {data.toFind.map((c) => {
-            const s = searches[c.companyId];
-            return (
-              <div key={c.companyId} className="sl-find-row">
-                <div className="sl-find-head">
-                  <div><b>{c.companyName}</b><div className="muted small">{c.domain} · {c.pageviews} page{c.pageviews > 1 ? "s" : ""} vue{c.pageviews > 1 ? "s" : ""} · dernière visite le {date(c.lastSeen)}</div></div>
-                  <button className="sl-ghost" disabled={!data.apollo || s?.status === "loading"} onClick={() => search([c.companyId])}>
-                    {s?.status === "loading" ? "Recherche…" : s ? "Relancer" : "Chercher (gratuit)"}
-                  </button>
-                </div>
-                {s && (
-                  <div className="sl-people">
-                    {s.error && <span className="sl-err">{s.error}</span>}
-                    {s.added !== undefined && <span className="small">✓ {s.added} adresse{s.added > 1 ? "s" : ""} ajoutée{s.added > 1 ? "s" : ""}.</span>}
-                    {s.status === "done" && !s.people?.length && <span className="muted small">Apollo ne connaît ni DRH, ni fondateur, ni CEO dans cette entreprise.</span>}
-                    {s.people?.map((p) => (
-                      <label key={p.id}>
-                        <input type="checkbox" disabled={!p.hasEmail} checked={!!chosen[c.companyId]?.has(p.id)}
-                          onChange={() => setChosen((ch) => ({ ...ch, [c.companyId]: toggle(ch[c.companyId] ?? new Set(), p.id) }))} />
-                        <b>{p.name}</b>{p.title && <span className="muted">· {p.title}</span>}
-                        {!p.hasEmail && <span className="muted small">· pas d&apos;e-mail chez Apollo</span>}
-                      </label>
-                    ))}
-                  </div>
-                )}
+          {data.toFind.map((c) => (
+            <div key={c.companyId} className="sl-find-row">
+              <div className="sl-find-head">
+                <div><b>{c.companyName}</b><div className="muted small">{c.pageviews} page{c.pageviews > 1 ? "s" : ""} vue{c.pageviews > 1 ? "s" : ""} · dernière visite le {date(c.lastSeen)}</div></div>
+                <a href={`https://${c.domain}`} target="_blank" rel="noreferrer" className="small">{c.domain}</a>
               </div>
-            );
-          })}
+            </div>
+          ))}
         </div>
         <div className="sl-bar">
-          <button className="sl-ghost" disabled={!data.apollo || busy || !data.toFind.length}
-            onClick={() => search(data.toFind.filter((c) => !searches[c.companyId]).map((c) => c.companyId))}>
-            Chercher pour toutes (gratuit)
-          </button>
-          <button className="primary" disabled={!credits || busy} onClick={reveal}>
-            Révéler {credits} e-mail{credits > 1 ? "s" : ""} (≈ {credits} crédit{credits > 1 ? "s" : ""} Apollo)
+          <button className="sl-ghost" disabled={!data.toFind.length} onClick={() => downloadCompanies(data.toFind)}>
+            Exporter la liste pour Apollo (CSV)
           </button>
         </div>
       </section>
