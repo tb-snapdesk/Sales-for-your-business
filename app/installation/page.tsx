@@ -1,5 +1,5 @@
+import Nav from "@/app/nav";
 import { headers } from "next/headers";
-import Link from "next/link";
 import { getStore } from "@/lib/db";
 import CopyBlock from "./copy-block";
 
@@ -30,12 +30,12 @@ export default async function Installation() {
 
   return (
     <div className="app install">
+      <Nav />
       <header className="top">
         <div>
           <h1>Installer le tag sur le site</h1>
           <p className="muted">Comme GetQuanty : un script qui se déclenche à l&apos;ouverture de chaque page.</p>
         </div>
-        <Link href="/" className="back">← Retour au Radar</Link>
       </header>
 
       <section className={`status-box ${live ? "ok" : "wait"}`}>

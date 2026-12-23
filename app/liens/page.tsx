@@ -1,3 +1,4 @@
+import Nav from "@/app/nav";
 import LinkMaker from "./link-maker";
 
 export const dynamic = "force-dynamic";
@@ -5,6 +6,7 @@ export const dynamic = "force-dynamic";
 export default function LiensPage() {
   return (
     <div className="app install">
+      <Nav />
       <header className="top">
         <div>
           <h1>Liens relais pour vos e-mails</h1>
@@ -14,7 +16,6 @@ export default function LiensPage() {
             de son bureau, puis ouvre la présentation. Le destinataire ne voit aucune différence.
           </p>
         </div>
-        <div className="top-right"><a href="/" className="nav-link">← Retour au Radar</a></div>
       </header>
       <LinkMaker />
     </div>
