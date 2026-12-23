@@ -88,7 +88,8 @@ export const SCHEMA = [
 
 const g = globalThis as unknown as { __ipbaseSql?: Sql | null; __ipbaseReady?: Promise<unknown> | null };
 function db(): Sql | null {
-  if (g.__ipbaseSql === undefined) g.__ipbaseSql = connect();
+  // Base IP (sources publiques) : reste dans Neon quand il est configuré, pour ne pas encombrer Supabase.
+  if (g.__ipbaseSql === undefined) g.__ipbaseSql = connect((process.env.DATABASE_URL || "").trim() || undefined);
   return g.__ipbaseSql;
 }
 async function ready(sql: Sql) {
