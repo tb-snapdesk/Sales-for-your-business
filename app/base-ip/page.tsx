@@ -1,3 +1,4 @@
+import Nav from "@/app/nav";
 import IpBase from "./ip-base";
 
 export const dynamic = "force-dynamic";
@@ -5,6 +6,7 @@ export const dynamic = "force-dynamic";
 export default function BaseIpPage() {
   return (
     <div className="app install">
+      <Nav />
       <header className="top">
         <div>
           <h1>Base IP</h1>
@@ -13,7 +15,6 @@ export default function BaseIpPage() {
             étapes : nature du réseau (téléphone, serveur, VPN : on s&apos;arrête), IP déjà apprise, registre RIPE, DNS inverse.
           </p>
         </div>
-        <div className="top-right"><a href="/" className="nav-link">← Retour au Radar</a></div>
       </header>
       <IpBase />
     </div>

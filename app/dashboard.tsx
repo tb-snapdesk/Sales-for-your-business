@@ -1,6 +1,8 @@
 "use client";
 
 import { usePoll } from "./use-poll";
+import Nav from "./nav";
+import Guide from "./guide";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { STATUSES, type CompanyRow, type PageviewRow, type Status, type VisitorRow } from "@/lib/types";
 import HubSpotPanel from "./hubspot-panel";
@@ -87,24 +89,13 @@ export default function Dashboard({ hubspotPortalId }: { hubspotPortalId: string
 
   return (
     <div className="app">
-      <header className="top">
-        <div>
-          <h1>Radar prospects</h1>
-          <p className="muted">Entreprises qui visitent le site, à qualifier et contacter</p>
-        </div>
-        <div className="top-right">
-          <a href="/apollo" className="nav-link">Recherche Apollo</a>
-          <a href="/recap" className="nav-link">Récap e-mail</a>
-          <a href="/liens" className="nav-link">Liens e-mails</a>
-          <a href="/base-ip" className="nav-link">Base IP</a>
-          <a href="/installation" className="nav-link">Installer le tag</a>
-          {mode === "demo" && (
-            <span className="pill pill-warn" title="Aucune base configurée : données fictives en mémoire">
-              Mode démo
-            </span>
-          )}
-        </div>
+      <Nav demo={mode === "demo"} />
+      <header className="hero">
+        <h1>Qui s&apos;intéresse à nos bureaux en ce moment&nbsp;?</h1>
+        <p className="muted">Les entreprises qui visitent snapdesk.co, classées de la moins à la plus chaude. À vous de les appeler avant les brokers.</p>
       </header>
+
+      <Guide />
 
       <div className="searchbar">
         <span aria-hidden="true">🔍</span>
@@ -116,18 +107,18 @@ export default function Dashboard({ hubspotPortalId }: { hubspotPortalId: string
 
       <section className="kpis">
         {([
-          ["semaine", counts.week, "Entreprises vues (7 j)"],
-          ["chaudes", counts.hot, "Chaudes, pas encore contactées"],
-          ["en_recherche", counts.searching, "En recherche de bureau"],
-        ] as const).map(([f, n, label]) => (
-          <button key={f} className={`kpi kpi-btn ${view === "entreprises" && filter === f ? "on" : ""}`} title="Voir la liste des entreprises"
+          ["semaine", counts.week, "Entreprises venues sur le site", "ces 7 derniers jours"],
+          ["chaudes", counts.hot, "Chaudes à appeler", "beaucoup de pages vues, personne ne les a encore contactées"],
+          ["en_recherche", counts.searching, "En recherche de bureau", "statut posé par un commercial"],
+        ] as const).map(([f, n, label, sub]) => (
+          <button key={f} className={`kpi kpi-btn ${view === "entreprises" && filter === f ? "on" : ""}`} title="Cliquer pour voir la liste"
             onClick={() => { const off = view === "entreprises" && filter === f; setFilter(off ? "all" : f); setView("entreprises"); }}>
-            <span className="kpi-v">{n}</span><span className="kpi-l">{label}</span>
+            <span className="kpi-v">{n}</span><span className="kpi-l">{label}</span><span className="kpi-s">{sub}</span>
           </button>
         ))}
         <button className={`kpi kpi-btn ${counts.due ? "kpi-alert" : ""} ${filter === "relances" ? "on" : ""}`}
-          onClick={() => { setFilter(filter === "relances" ? "all" : "relances"); setView("entreprises"); }} title="Afficher les entreprises à relancer">
-          <span className="kpi-v">{counts.due}</span><span className="kpi-l">Relances à faire (aujourd&apos;hui ou en retard)</span>
+          onClick={() => { setFilter(filter === "relances" ? "all" : "relances"); setView("entreprises"); }} title="Cliquer pour voir la liste">
+          <span className="kpi-v">{counts.due}</span><span className="kpi-l">Relances à faire</span><span className="kpi-s">aujourd&apos;hui ou en retard</span>
         </button>
       </section>
 
@@ -135,6 +126,11 @@ export default function Dashboard({ hubspotPortalId }: { hubspotPortalId: string
         <button className={view === "tableau" ? "on" : ""} onClick={() => setView("tableau")}>Tableau des visiteurs</button>
         <button className={view === "visiteurs" ? "on" : ""} onClick={() => setView("visiteurs")}>Liste détaillée</button>
         <button className={view === "entreprises" ? "on" : ""} onClick={() => setView("entreprises")}>Entreprises</button>
+        <span className="views-hint">
+          {view === "tableau" ? "Chaque carte est un visiteur. Glissez-la d'une colonne à l'autre pour suivre où vous en êtes."
+            : view === "visiteurs" ? "Les mêmes visiteurs en liste, avec tout le détail sur une ligne."
+            : "Une ligne par entreprise : statut, commercial, relances."}
+        </span>
       </div>
 
       {view === "tableau" ? (
