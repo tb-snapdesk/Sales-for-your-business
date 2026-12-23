@@ -50,10 +50,10 @@ export default function LinkMaker() {
         <h2>3. À savoir</h2>
         <ul>
           <li><code>{TOKEN}</code> est remplacé par HubSpot à l&apos;envoi, par le numéro du destinataire. Il ne fonctionne donc que dans un e-mail envoyé depuis HubSpot (e-mail marketing, modèle, séquence), pas dans un e-mail écrit à la main ailleurs.</li>
-          <li>Avant un envoi en nombre, envoyez-vous l&apos;e-mail et cliquez : la présentation doit s&apos;ouvrir, et vous devez apparaître dans le Radar en « Confirmée ».</li>
-          <li>Le Radar n&apos;apprend que les adresses de bureau (box). Un clic depuis un téléphone en 4G reconnaît la personne, sans rien apprendre de plus.</li>
+          <li>Avant un envoi en nombre, envoyez-vous l&apos;e-mail et cliquez : la présentation doit s&apos;ouvrir, et vous devez apparaître dans Snap Lead en « Confirmée ».</li>
+          <li>Snap Lead n&apos;apprend que les adresses de bureau (box). Un clic depuis un téléphone en 4G reconnaît la personne, sans rien apprendre de plus.</li>
           <li>Envoi depuis un autre outil que HubSpot : remplacez <code>rk={TOKEN}</code> par <code>em=</code> suivi du code « e-mail du destinataire » de cet outil. Pour Mailjet : <code>{`${origin}/r?em=[[EMAIL_TO]]&to=`}</code> puis le lien.</li>
-          <li>Rien n&apos;est écrit dans HubSpot : le Radar y lit seulement l&apos;e-mail du contact.</li>
+          <li>Rien n&apos;est écrit dans HubSpot : Snap Lead y lit seulement l&apos;e-mail du contact.</li>
         </ul>
       </section>
     </>

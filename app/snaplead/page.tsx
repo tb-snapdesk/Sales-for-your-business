@@ -1,14 +1,6 @@
-import Nav from "@/app/nav";
-import SnapLead from "./snap-lead";
+import { redirect } from "next/navigation";
 
-export const dynamic = "force-dynamic";
-export const metadata = { title: "Snap Lead · Snapdesk" };
-
+/** Snap Lead tient sur une seule page : l'ancienne adresse ouvre l'onglet « À qui écrire ». */
 export default function SnapLeadPage() {
-  return (
-    <div className="app">
-      <Nav />
-      <SnapLead />
-    </div>
-  );
+  redirect("/?t=ecrire");
 }

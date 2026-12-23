@@ -2,7 +2,7 @@
 
 import { usePoll } from "./use-poll";
 import Nav from "./nav";
-import Guide from "./guide";
+import SnapLead from "./snaplead/snap-lead";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { STATUSES, type CompanyRow, type PageviewRow, type Status, type VisitorRow } from "@/lib/types";
 import HubSpotPanel from "./hubspot-panel";
@@ -43,11 +43,14 @@ export default function Dashboard({ hubspotPortalId }: { hubspotPortalId: string
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
   const [view, setView] = useState<"tableau" | "entreprises" | "visiteurs">("tableau");
+  const [tab, setTab] = useState<"visiteurs" | "ecrire">("visiteurs");
 
   // Lien direct vers une fiche (utilisé par le champ "Radar - Fiche" dans HubSpot)
   useEffect(() => {
-    const c = new URLSearchParams(window.location.search).get("c");
+    const params = new URLSearchParams(window.location.search);
+    const c = params.get("c");
     if (c) setSelected(c);
+    if (params.get("t") === "ecrire") setTab("ecrire");
   }, []);
 
   const load = useCallback(async () => {
@@ -89,48 +92,28 @@ export default function Dashboard({ hubspotPortalId }: { hubspotPortalId: string
 
   return (
     <div className="app">
-      <Nav demo={mode === "demo"} />
-      <header className="hero">
-        <h1>Qui s&apos;intéresse à nos bureaux en ce moment&nbsp;?</h1>
-        <p className="muted">Les entreprises qui visitent snapdesk.co, classées de la moins à la plus chaude. À vous de les appeler avant les brokers.</p>
-      </header>
+      <Nav demo={mode === "demo"} tab={tab} onTab={setTab} query={query} onQuery={setQuery} />
 
-      <Guide />
-
-      <div className="searchbar">
-        <span aria-hidden="true">🔍</span>
-        <input type="search" placeholder="Rechercher une entreprise, une personne, un e-mail, un espace, une ville…"
-          value={query} onChange={(e) => setQuery(e.target.value)} />
-      </div>
-
-      <EmailLinks />
-
-      <section className="kpis">
-        {([
-          ["semaine", counts.week, "Entreprises venues sur le site", "ces 7 derniers jours"],
-          ["chaudes", counts.hot, "Chaudes à appeler", "beaucoup de pages vues, personne ne les a encore contactées"],
-          ["en_recherche", counts.searching, "En recherche de bureau", "statut posé par un commercial"],
-        ] as const).map(([f, n, label, sub]) => (
-          <button key={f} className={`kpi kpi-btn ${view === "entreprises" && filter === f ? "on" : ""}`} title="Cliquer pour voir la liste"
-            onClick={() => { const off = view === "entreprises" && filter === f; setFilter(off ? "all" : f); setView("entreprises"); }}>
-            <span className="kpi-v">{n}</span><span className="kpi-l">{label}</span><span className="kpi-s">{sub}</span>
-          </button>
-        ))}
-        <button className={`kpi kpi-btn ${counts.due ? "kpi-alert" : ""} ${filter === "relances" ? "on" : ""}`}
-          onClick={() => { setFilter(filter === "relances" ? "all" : "relances"); setView("entreprises"); }} title="Cliquer pour voir la liste">
-          <span className="kpi-v">{counts.due}</span><span className="kpi-l">Relances à faire</span><span className="kpi-s">aujourd&apos;hui ou en retard</span>
-        </button>
-      </section>
-
-      <div className="views">
-        <button className={view === "tableau" ? "on" : ""} onClick={() => setView("tableau")}>Tableau des visiteurs</button>
-        <button className={view === "visiteurs" ? "on" : ""} onClick={() => setView("visiteurs")}>Liste détaillée</button>
-        <button className={view === "entreprises" ? "on" : ""} onClick={() => setView("entreprises")}>Entreprises</button>
-        <span className="views-hint">
-          {view === "tableau" ? "Chaque carte est un visiteur. Glissez-la d'une colonne à l'autre pour suivre où vous en êtes."
-            : view === "visiteurs" ? "Les mêmes visiteurs en liste, avec tout le détail sur une ligne."
-            : "Une ligne par entreprise : statut, commercial, relances."}
-        </span>
+      {tab === "ecrire" ? <SnapLead /> : (<>
+      <div className="bar">
+        <div className="stats">
+          {([
+            ["semaine", counts.week, "venues en 7 j"],
+            ["chaudes", counts.hot, "chaudes"],
+            ["en_recherche", counts.searching, "en recherche"],
+            ["relances", counts.due, "relances"],
+          ] as const).map(([f, n, label]) => (
+            <button key={f} className={`stat ${filter === f && view === "entreprises" ? "on" : ""} ${f === "relances" && n > 0 ? "alert" : ""}`}
+              onClick={() => { const off = view === "entreprises" && filter === f; setFilter(off ? "all" : f); setView(off ? "tableau" : "entreprises"); }}>
+              <b>{n}</b> {label}
+            </button>
+          ))}
+        </div>
+        <div className="seg">
+          <button className={view === "tableau" ? "on" : ""} onClick={() => setView("tableau")}>Tableau</button>
+          <button className={view === "visiteurs" ? "on" : ""} onClick={() => setView("visiteurs")}>Liste</button>
+          <button className={view === "entreprises" ? "on" : ""} onClick={() => { setFilter("all"); setView("entreprises"); }}>Entreprises</button>
+        </div>
       </div>
 
       {view === "tableau" ? (
@@ -203,7 +186,7 @@ export default function Dashboard({ hubspotPortalId }: { hubspotPortalId: string
                     {c.isIsp && <span className="pill">FAI</span>}
                     {c.hubspotId && <span className="pill pill-hs" title="Liée à HubSpot">HubSpot</span>}
                     {!c.isIsp && c.pageviews === 0 && (
-                      <span className="pill pill-lf" title="Vue par Leadfeeder ou Snitcher, mais le Radar n'a pas retrouvé la visite (pas de pages enregistrées)">
+                      <span className="pill pill-lf" title="Vue par Leadfeeder ou Snitcher, mais Snap Lead n'a pas retrouvé la visite (pas de pages enregistrées)">
                         Vue par Leadfeeder / Snitcher seulement
                       </span>
                     )}
@@ -235,6 +218,12 @@ export default function Dashboard({ hubspotPortalId }: { hubspotPortalId: string
           />
         )}
       </div>
+      </>)}
+
+      <details className="foot-links">
+        <summary>Liens de suivi pour vos e-mails</summary>
+        <EmailLinks />
+      </details>
       </>)}
     </div>
   );
@@ -320,7 +309,7 @@ function Visitors({ selected, onSelect, query }: { selected: string | null; onSe
                     {v.foundBy === "leadfeeder" && <span className="pill pill-lf">Leadfeeder</span>}
                     {v.foundBy === "snitcher" && <span className="pill pill-sn">Snitcher</span>}
                     {(v.foundBy === "leadfeeder" || v.foundBy === "snitcher") && <RadarAlso v={v} />}
-                    {v.foundBy === "radar" && <span className="pill pill-radar">Radar SK</span>}
+                    {v.foundBy === "radar" && <span className="pill pill-radar">Snap Lead</span>}
                   </div>
                 )}
                 {v.ipHint?.person && !v.isIsp && (

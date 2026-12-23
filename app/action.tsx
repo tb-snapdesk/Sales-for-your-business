@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { Activity, ActivityType, Status } from "@/lib/types";
 
 /**
- * Ce que le commercial a fait : un clic, enregistré dans le Radar (jamais dans HubSpot).
+ * Ce que le commercial a fait : un clic, enregistré dans Snap Lead (jamais dans HubSpot).
  * « J'ai appelé » / « Mail envoyé » passent l'entreprise en « Contacté ».
  */
 export default function Action({

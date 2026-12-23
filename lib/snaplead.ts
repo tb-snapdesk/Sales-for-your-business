@@ -1,5 +1,4 @@
 import { getStore } from "./db";
-import { apolloConfigured } from "./apollo";
 import { hubspot } from "./hubspot-server";
 import { proDomain, sameOrg } from "./proof";
 
@@ -11,11 +10,6 @@ import { proDomain, sameOrg } from "./proof";
  *  3. ni l'entreprise ni l'adresse ne sont dans HubSpot (vérifié en lecture seule, résultat mémorisé).
  * Les packages sont enregistrés dans le Radar uniquement.
  */
-
-export const SNAPLEAD_TITLES = [
-  "DRH", "Directeur des ressources humaines", "Responsable RH", "Head of People", "CHRO",
-  "Fondateur", "Co-fondateur", "Founder", "Co-founder", "CEO", "Directeur général", "Président",
-];
 
 export interface Lead {
   email: string;
@@ -127,7 +121,7 @@ export async function snapLeads() {
         hubspotChecked: hs === false, packageName: packaged.get(email) ?? null,
       });
     }
-    // Apollo seulement si le site est sûr : il doit correspondre au nom de l'entreprise.
+    // À compléter seulement si le site est sûr : il doit correspondre au nom de l'entreprise.
     if (!kept && c.domain) {
       if (!sameOrg(c.name, null, c.domain)) { unsureSite++; continue; }
       toFind.push({ companyId: c.id, companyName: c.name, domain: c.domain, lastSeen: seen.lastSeen, pageviews: seen.pageviews });
@@ -139,7 +133,7 @@ export async function snapLeads() {
   return {
     leads, toFind, packages: [...packages].reverse(),
     confirmedCompanies: certain.size, inHubspot: inHubspotCount, unsureSite,
-    apollo: apolloConfigured(), hubspot: !!hubspot(), titles: SNAPLEAD_TITLES,
+    hubspot: !!hubspot(),
   };
 }
 

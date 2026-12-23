@@ -5,7 +5,7 @@ import { ACTIVITY_TYPES, type Activity, type ActivityType, type Contact } from "
 
 /**
  * Contacts et suivi des échanges d'une entreprise.
- * Tout est enregistré dans le Radar uniquement (jamais dans HubSpot).
+ * Tout est enregistré dans Snap Lead uniquement (jamais dans HubSpot).
  */
 
 const EMPTY = { name: "", jobtitle: "", email: "", phone: "", linkedin: "", notes: "" };
@@ -91,7 +91,7 @@ function Contacts({ companyId, contacts, run }: { companyId: string; contacts: C
       setEditing(null);
     });
   const remove = (c: Contact) => {
-    if (confirm(`Supprimer le contact ${c.name} du Radar ?`)) run(() => api(`/api/contacts/${c.id}`, "DELETE"));
+    if (confirm(`Supprimer le contact ${c.name} de Snap Lead ?`)) run(() => api(`/api/contacts/${c.id}`, "DELETE"));
   };
 
   const form = (
