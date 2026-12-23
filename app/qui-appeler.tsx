@@ -8,8 +8,8 @@ import { DEFAULT_TITLES } from "@/lib/apollo";
 import { coherentContact, proDomain, sameOrg } from "@/lib/proof";
 
 /**
- * « Qui appeler » : les personnes déjà enregistrées dans le Radar, puis les décideurs trouvés
- * automatiquement (HubSpot en lecture, dirigeants déclarés, Apollo). Tout ajout se fait dans le Radar,
+ * « Qui appeler » : les personnes déjà enregistrées dans Snap Lead, puis les décideurs trouvés
+ * automatiquement (HubSpot en lecture, dirigeants déclarés, Apollo). Tout ajout se fait dans Snap Lead,
  * jamais dans HubSpot. Révéler un e-mail Apollo coûte ≈ 1 crédit : uniquement sur clic.
  */
 
@@ -182,7 +182,7 @@ export default function QuiAppeler({
               <span className="src">{s.source}</span>
             </div>
             <button className="small-btn" disabled={busy === s.key} onClick={() => add(s)}
-              title={s.apolloId ? "Récupère l'e-mail et le téléphone dans Apollo (≈ 1 crédit) et ajoute la personne au Radar" : "Ajoute la personne aux contacts du Radar (rien n'est écrit dans HubSpot)"}>
+              title={s.apolloId ? "Récupère l'e-mail et le téléphone dans Apollo (≈ 1 crédit) et ajoute la personne à Snap Lead" : "Ajoute la personne aux contacts de Snap Lead (rien n'est écrit dans HubSpot)"}>
               {busy === s.key ? "…" : s.apolloId ? "Voir ses coordonnées (1 crédit)" : "Ajouter"}
             </button>
           </li>

@@ -5,7 +5,7 @@ import type { EntreprisePublique } from "@/lib/entreprises";
 
 /**
  * Données publiques de l'entreprise (annuaire de l'État) : SIREN, effectif, siège, dirigeants.
- * Gratuit. « Ajouter aux contacts » enregistre le dirigeant dans le Radar uniquement.
+ * Gratuit. « Ajouter aux contacts » enregistre le dirigeant dans Snap Lead uniquement.
  */
 export default function EntreprisePanel({ companyId, isIsp, onAdded }: { companyId: string; isIsp: boolean; onAdded: () => void }) {
   const [q, setQ] = useState("");
@@ -39,7 +39,7 @@ export default function EntreprisePanel({ companyId, isIsp, onAdded }: { company
       body: JSON.stringify({ name, jobtitle: role ?? "", notes: `Dirigeant déclaré de ${e.name} (SIREN ${e.siren}), annuaire des entreprises.` }),
     });
     const d = await res.json().catch(() => ({}));
-    setInfo(res.ok ? `${name} a été ajouté aux contacts du Radar.` : d.error || "Erreur");
+    setInfo(res.ok ? `${name} a été ajouté aux contacts de Snap Lead.` : d.error || "Erreur");
     if (res.ok) onAdded();
   };
 

@@ -31,8 +31,8 @@ function ContactList({ contacts, onCopy }: { contacts: HsContact[]; onCopy?: (c:
             {p.phone && <> · <a href={`tel:${p.phone.replace(/\s/g, "")}`}>{p.phone}</a></>}
           </div>
           {onCopy && (
-            <button className="copy-contact" onClick={() => onCopy(p)} title="Copie ce contact dans le Radar (rien n'est modifié dans HubSpot)">
-              Copier dans le Radar
+            <button className="copy-contact" onClick={() => onCopy(p)} title="Copie ce contact dans Snap Lead (rien n'est modifié dans HubSpot)">
+              Copier dans Snap Lead
             </button>
           )}
         </li>
@@ -57,7 +57,7 @@ export default function HubSpotPanel({
 
   const [info, setInfo] = useState<string | null>(null);
 
-  // Lecture HubSpot → écriture dans le Radar uniquement
+  // Lecture HubSpot → écriture dans Snap Lead uniquement
   const copy = async (c: HsContact) => {
     setError(null);
     setInfo(null);
@@ -68,7 +68,7 @@ export default function HubSpotPanel({
     });
     const d = await res.json();
     if (res.ok) {
-      setInfo(`${c.name} a été ajouté aux contacts du Radar.`);
+      setInfo(`${c.name} a été ajouté aux contacts de Snap Lead.`);
       onImported();
     } else setInfo(d.error || "Erreur");
   };
@@ -137,7 +137,7 @@ export default function HubSpotPanel({
         <div>
           {data.candidates.length > 0 ? (
             <>
-              <p className="small">Fiches HubSpot qui pourraient correspondre. « Lier » enregistre le lien dans le Radar uniquement :</p>
+              <p className="small">Fiches HubSpot qui pourraient correspondre. « Lier » enregistre le lien dans Snap Lead uniquement :</p>
               <ul className="candidates">
                 {data.candidates.map((c) => (
                   <li key={c.id}>

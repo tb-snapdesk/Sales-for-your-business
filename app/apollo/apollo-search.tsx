@@ -61,7 +61,7 @@ export default function ApolloSearch() {
     }
     setChosen({});
     setBusy(false);
-    setMessage(`${total} contact${total > 1 ? "s" : ""} ajouté${total > 1 ? "s" : ""} aux fiches du Radar (rien dans HubSpot).`);
+    setMessage(`${total} contact${total > 1 ? "s" : ""} ajouté${total > 1 ? "s" : ""} aux fiches de Snap Lead (rien dans HubSpot).`);
   };
 
   if (!data) return <p className="muted">Chargement…</p>;

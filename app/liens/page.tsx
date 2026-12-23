@@ -11,8 +11,8 @@ export default function LiensPage() {
         <div>
           <h1>Liens relais pour vos e-mails</h1>
           <p className="muted">
-            Un bouton d&apos;e-mail qui ouvre une présentation HubSpot ne passe pas par le site : le Radar ne voit rien.
-            Avec un lien relais, le clic passe d&apos;abord par le Radar, qui reconnaît la personne et apprend l&apos;adresse
+            Un bouton d&apos;e-mail qui ouvre une présentation HubSpot ne passe pas par le site : Snap Lead ne voit rien.
+            Avec un lien relais, le clic passe d&apos;abord par Snap Lead, qui reconnaît la personne et apprend l&apos;adresse
             de son bureau, puis ouvre la présentation. Le destinataire ne voit aucune différence.
           </p>
         </div>

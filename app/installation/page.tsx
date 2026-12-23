@@ -4,7 +4,7 @@ import { getStore } from "@/lib/db";
 import CopyBlock from "./copy-block";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Installer le tag · Radar prospects" };
+export const metadata = { title: "Installer le tag · Snap Lead" };
 
 function ago(iso: string | null): string {
   if (!iso) return "jamais";
@@ -55,7 +55,7 @@ export default async function Installation() {
         <h2>Avant d&apos;installer</h2>
         <ul className="muted small steps">
           <li>
-            Le tag doit pointer vers l&apos;adresse de production du Radar : <b>{base}</b>.
+            Le tag doit pointer vers l&apos;adresse de production de Snap Lead : <b>{base}</b>.
             {onOtherHost && <> Vous consultez actuellement une autre adresse ({host}) : ne l&apos;utilisez pas dans le tag.</>}
           </li>
           <li>

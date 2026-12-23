@@ -80,17 +80,15 @@ export default function SnapLead() {
 
   return (
     <>
-      <header className="sl-hero">
-        <div>
-          <h1>Snap<span>Lead</span></h1>
-          <p>
-            Les adresses e-mail des entreprises <b>confirmées</b> qui ont visité snapdesk.co et que l&apos;on n&apos;a <b>pas dans HubSpot</b>.
-            Cochez, créez un package, importez le fichier dans votre outil de séquence.
-          </p>
-        </div>
+      <header className="hero">
+        <h1><span className="hero-n">2</span>À qui écrire</h1>
+        <p className="muted">
+          Les personnes à contacter dans les entreprises dont on est sûr qu&apos;elles ont visité le site, et qui ne sont pas dans HubSpot.
+          Cochez-les, créez un package, importez le fichier dans votre outil de séquence.
+        </p>
         <div className="sl-stats">
-          <div className="sl-stat"><b>{ready.length}</b><span>adresses prêtes</span></div>
-          <div className="sl-stat"><b>{data.toFind.length}</b><span>entreprises sans adresse</span></div>
+          <div className="sl-stat"><b>{ready.length}</b><span>personnes à qui écrire</span></div>
+          <div className="sl-stat"><b>{data.toFind.length}</b><span>entreprises sans contact</span></div>
           <div className="sl-stat"><b>{data.packages.length}</b><span>packages créés</span></div>
         </div>
       </header>
@@ -98,7 +96,7 @@ export default function SnapLead() {
       {msg && <p className="pill pill-warn" style={{ display: "inline-block", margin: "0 0 14px" }}>{msg}</p>}
 
       <section className="sl-card">
-        <h2><span className="sl-num">1</span>Adresses prêtes pour une séquence</h2>
+        <h2><span className="sl-num">A</span>Personnes à qui écrire</h2>
         <p className="muted small">
           Règle : entreprise confirmée (preuve directe de sa visite), e-mail professionnel au nom de domaine de l&apos;entreprise,
           absent de HubSpot. {data.inHubspot} adresse{data.inHubspot > 1 ? "s" : ""} ou entreprise{data.inHubspot > 1 ? "s" : ""} déjà dans HubSpot {data.inHubspot > 1 ? "sont écartées" : "est écartée"}.
@@ -117,7 +115,7 @@ export default function SnapLead() {
                   onChange={() => setPicked((p) => toggle(p, l.email))} /></td>
                 <td><b>{l.name.includes("@") ? "Nom inconnu" : l.name}</b><div className="muted small">{l.jobtitle || "poste inconnu"}</div></td>
                 <td className="small">{l.email}</td>
-                <td><a href={`/?c=${encodeURIComponent(l.companyId)}`}>{l.companyName}</a><div className="muted small">{l.pageviews} page{l.pageviews > 1 ? "s" : ""} vue{l.pageviews > 1 ? "s" : ""}</div></td>
+                <td><a href={`/?c=${encodeURIComponent(l.companyId)}#visiteurs`}>{l.companyName}</a><div className="muted small">{l.pageviews} page{l.pageviews > 1 ? "s" : ""} vue{l.pageviews > 1 ? "s" : ""}</div></td>
                 <td className="small">{date(l.lastSeen)}</td>
                 <td>
                   {l.packageName ? <span className="sl-tag grey">Dans « {l.packageName} »</span>
@@ -137,7 +135,7 @@ export default function SnapLead() {
       </section>
 
       <section className="sl-card">
-        <h2><span className="sl-num">2</span>Packages</h2>
+        <h2><span className="sl-num">B</span>Packages</h2>
         <p className="muted small">Un fichier CSV par package (e-mail, prénom, nom, poste, entreprise, site), à importer dans votre outil de séquence.</p>
         {!data.packages.length ? <p className="muted small">Aucun package pour l&apos;instant.</p> : (
           <div className="sl-pkgs">
@@ -153,10 +151,10 @@ export default function SnapLead() {
       </section>
 
       <section className="sl-card">
-        <h2><span className="sl-num">3</span>Entreprises confirmées sans adresse</h2>
+        <h2><span className="sl-num">C</span>Entreprises sûres, mais sans contact</h2>
         <p className="muted small">
           Entreprises confirmées, hors HubSpot, dont le site est sûr mais dont on n&apos;a pas encore d&apos;e-mail : à chercher dans Apollo
-          (DRH, fondateur, CEO). Les contacts ajoutés sur leur fiche du Radar, au nom de domaine de l&apos;entreprise, remontent ici automatiquement.
+          (DRH, fondateur, CEO). Les contacts ajoutés sur leur fiche de Snap Lead, au nom de domaine de l&apos;entreprise, remontent ici automatiquement.
           {data.unsureSite > 0 && <> {data.unsureSite} entreprise{data.unsureSite > 1 ? "s" : ""} écartée{data.unsureSite > 1 ? "s" : ""} : site qui ne correspond pas à son nom (corrigez-le sur la fiche pour la faire apparaître).</>}
         </p>
         <div className="sl-find">

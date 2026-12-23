@@ -3,6 +3,7 @@
 import { usePoll } from "./use-poll";
 import Nav from "./nav";
 import Guide from "./guide";
+import SnapLead from "./snaplead/snap-lead";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { STATUSES, type CompanyRow, type PageviewRow, type Status, type VisitorRow } from "@/lib/types";
 import HubSpotPanel from "./hubspot-panel";
@@ -90,20 +91,18 @@ export default function Dashboard({ hubspotPortalId }: { hubspotPortalId: string
   return (
     <div className="app">
       <Nav demo={mode === "demo"} />
-      <header className="hero">
-        <h1>Qui s&apos;intéresse à nos bureaux en ce moment&nbsp;?</h1>
-        <p className="muted">Les entreprises qui visitent snapdesk.co, classées de la moins à la plus chaude. À vous de les appeler avant les brokers.</p>
-      </header>
-
       <Guide />
+
+      <header className="hero" id="visiteurs">
+        <h1><span className="hero-n">1</span>Qui visite le site</h1>
+        <p className="muted">Les entreprises qui regardent nos bureaux sur snapdesk.co, de la moins à la plus chaude. Appelez les plus chaudes avant les brokers.</p>
+      </header>
 
       <div className="searchbar">
         <span aria-hidden="true">🔍</span>
         <input type="search" placeholder="Rechercher une entreprise, une personne, un e-mail, un espace, une ville…"
           value={query} onChange={(e) => setQuery(e.target.value)} />
       </div>
-
-      <EmailLinks />
 
       <section className="kpis">
         {([
@@ -203,7 +202,7 @@ export default function Dashboard({ hubspotPortalId }: { hubspotPortalId: string
                     {c.isIsp && <span className="pill">FAI</span>}
                     {c.hubspotId && <span className="pill pill-hs" title="Liée à HubSpot">HubSpot</span>}
                     {!c.isIsp && c.pageviews === 0 && (
-                      <span className="pill pill-lf" title="Vue par Leadfeeder ou Snitcher, mais le Radar n'a pas retrouvé la visite (pas de pages enregistrées)">
+                      <span className="pill pill-lf" title="Vue par Leadfeeder ou Snitcher, mais Snap Lead n'a pas retrouvé la visite (pas de pages enregistrées)">
                         Vue par Leadfeeder / Snitcher seulement
                       </span>
                     )}
@@ -236,6 +235,15 @@ export default function Dashboard({ hubspotPortalId }: { hubspotPortalId: string
         )}
       </div>
       </>)}
+
+      <section id="adresses" className="part">
+        <SnapLead />
+      </section>
+
+      <details className="foot-links">
+        <summary>Liens de suivi à coller dans vos e-mails HubSpot et Mailjet</summary>
+        <EmailLinks />
+      </details>
     </div>
   );
 }
@@ -320,7 +328,7 @@ function Visitors({ selected, onSelect, query }: { selected: string | null; onSe
                     {v.foundBy === "leadfeeder" && <span className="pill pill-lf">Leadfeeder</span>}
                     {v.foundBy === "snitcher" && <span className="pill pill-sn">Snitcher</span>}
                     {(v.foundBy === "leadfeeder" || v.foundBy === "snitcher") && <RadarAlso v={v} />}
-                    {v.foundBy === "radar" && <span className="pill pill-radar">Radar SK</span>}
+                    {v.foundBy === "radar" && <span className="pill pill-radar">Snap Lead</span>}
                   </div>
                 )}
                 {v.ipHint?.person && !v.isIsp && (

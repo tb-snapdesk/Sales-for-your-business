@@ -21,7 +21,7 @@ const deviceIcon = (d: VisitorRow["device"]) => (d === "mobile" ? "📱" : d ===
 
 /**
  * Tableau des visiteurs, colonne par niveau d'intérêt. Les cartes se rangent toutes seules ;
- * on peut les glisser dans une autre colonne (mémorisé dans le Radar, jamais dans HubSpot).
+ * on peut les glisser dans une autre colonne (mémorisé dans Snap Lead, jamais dans HubSpot).
  * Les visiteurs venus d'une campagne de notoriété sans autre signe d'intérêt sont rangés à part.
  */
 export default function Board({ selected, onSelect, query }: { selected: string | null; onSelect: (companyId: string) => void; query: string }) {
@@ -223,8 +223,8 @@ function VisitorCard({
   const stop = (e: React.MouseEvent) => e.stopPropagation();
   const why = v.signals.filter((x) => !/Sur téléphone|Déjà contacté/.test(x)).slice(0, 2);
   const lfTitle = v.radarToo
-    ? "Nommé par Leadfeeder ; le Radar l'a aussi reconnu ensuite par ses propres moyens"
-    : `Nommé par Leadfeeder. Le Radar avait vu la visite sans pouvoir la nommer${v.radarSawAs ? ` (${v.radarSawAs})` : ""}`;
+    ? "Nommé par Leadfeeder ; Snap Lead l'a aussi reconnu ensuite par ses propres moyens"
+    : `Nommé par Leadfeeder. Snap Lead avait vu la visite sans pouvoir la nommer${v.radarSawAs ? ` (${v.radarSawAs})` : ""}`;
   return (
     <article className={`vcard ${selected ? "sel" : ""} ${dragging ? "dragging" : ""} ${v.isIsp ? "is-anon" : ""}`}
       draggable onDragStart={onDragStart} onDragEnd={onDragEnd} onClick={onOpen}>
@@ -235,7 +235,7 @@ function VisitorCard({
           {v.hubspotId && <span className="pill pill-hs" title={v.hsOwner ? `Dans HubSpot, suivi par ${v.hsOwner}` : "Déjà dans HubSpot"}>HubSpot</span>}
           {v.foundBy === "leadfeeder" && <span className="pill pill-lf" title={lfTitle}>Leadfeeder</span>}
           {v.foundBy === "snitcher" && <span className="pill pill-sn" title={lfTitle.replaceAll("Leadfeeder", "Snitcher")}>Snitcher</span>}
-          {v.foundBy === "radar" && <span className="pill pill-radar" title="Identifié par le Radar lui-même, avant Leadfeeder">Radar SK</span>}
+          {v.foundBy === "radar" && <span className="pill pill-radar" title="Identifié par Snap Lead lui-même, avant Leadfeeder">Snap Lead</span>}
         </div>
         <span className="vcard-time" title={new Date(v.lastSeen).toLocaleString("fr-FR")}>{deviceIcon(v.device)} {timeAgo(v.lastSeen)}</span>
         <CardMenu v={v} onMove={onMove} />
@@ -332,13 +332,13 @@ export function matches(v: VisitorRow, q: string): boolean {
   return q.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").split(/\s+/).every((w) => hay.includes(w));
 }
 
-/** Sur une carte Leadfeeder : le Radar avait-il aussi reconnu ce visiteur, ou seulement vu une visite anonyme ? */
+/** Sur une carte Leadfeeder : Snap Lead avait-il aussi reconnu ce visiteur, ou seulement vu une visite anonyme ? */
 export function RadarAlso({ v }: { v: VisitorRow }) {
   return v.radarToo
-    ? <span className="pill pill-radar-too" title="Le Radar l'a aussi reconnu par ses propres moyens (registre, base IP), sur une autre visite">Radar aussi</span>
+    ? <span className="pill pill-radar-too" title="Snap Lead l'a aussi reconnu par ses propres moyens (registre, base IP), sur une autre visite">Snap Lead aussi</span>
     : <span className="pill pill-radar-no"
-        title={`Le Radar a vu la visite sans pouvoir la nommer${v.radarSawAs ? ` (réseau : ${v.radarSawAs})` : ""} : seul ${v.foundBy === "snitcher" ? "Snitcher" : "Leadfeeder"} l'a reconnu`}>
-        Pas vu par le Radar
+        title={`Snap Lead a vu la visite sans pouvoir la nommer${v.radarSawAs ? ` (réseau : ${v.radarSawAs})` : ""} : seul ${v.foundBy === "snitcher" ? "Snitcher" : "Leadfeeder"} l'a reconnu`}>
+        Pas vu par Snap Lead
       </span>;
 }
 

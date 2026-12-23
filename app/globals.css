@@ -382,3 +382,16 @@ a { color: var(--accent); }
 .sl-find-row { border-bottom: 1px solid var(--line); padding: 10px 4px; }
 .sl-find-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .sl-find .empty { padding: 24px !important; }
+/* ---------- Snap Lead : une seule page ---------- */
+.hero-n { display: inline-grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: var(--pink); color: var(--ink); font-size: 17px; margin-right: 12px; vertical-align: 3px; }
+.part { margin-top: 48px; padding-top: 28px; border-top: 1px solid var(--line); }
+.part .hero { display: block; }
+.part .sl-stats { margin-top: 14px; }
+.part .sl-stat { background: var(--card); border: 1px solid var(--line); }
+.part .sl-stat b { color: var(--ink); }
+.part .sl-stat span { color: var(--muted); }
+.foot-links { margin: 36px 0 10px; color: var(--muted); font-size: 13px; }
+.foot-links summary { cursor: pointer; margin-bottom: 10px; }
+.nav { position: sticky; top: 8px; z-index: 20; }
+.brand-mark::after { content: none; }
+html { scroll-behavior: smooth; scroll-padding-top: 90px; }

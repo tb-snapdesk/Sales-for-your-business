@@ -11,7 +11,7 @@ export default function BaseIpPage() {
         <div>
           <h1>Base IP</h1>
           <p className="muted">
-            Ce que le Radar sait des adresses IP, à partir de sources publiques gratuites. Chaque visite passe par plusieurs
+            Ce que Snap Lead sait des adresses IP, à partir de sources publiques gratuites. Chaque visite passe par plusieurs
             étapes : nature du réseau (téléphone, serveur, VPN : on s&apos;arrête), IP déjà apprise, registre RIPE, DNS inverse.
           </p>
         </div>
