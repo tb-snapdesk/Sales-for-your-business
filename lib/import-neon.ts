@@ -1,5 +1,6 @@
 import { connect, type Sql } from "./sql";
 import { SCHEMA } from "./db";
+import { SCHEMA as IP_SCHEMA } from "./ipbase";
 
 /**
  * Recopie l'historique de Neon (DATABASE_URL) dans Supabase (SUPABASE_DATABASE_URL).
@@ -96,4 +97,55 @@ export async function runImport() {
   const added: Record<string, number> = {};
   for (const t of TABLES) added[t] = (await count(d, t)) - before[t];
   return added;
+}
+
+/* ------------------------------------------------------------------ */
+/* Base d'adresses IP et réglages : grosses tables copiées par         */
+/* morceaux, chaque appel reprend là où le précédent s'est arrêté.     */
+/* ------------------------------------------------------------------ */
+
+type BigTable = { table: string; key: string; cols: [string, string][]; conflict: string; page: number };
+const BIG: BigTable[] = [
+  { table: "ip_asn", key: "start_ip", page: 20000, cols: [["start_ip", "inet"], ["end_ip", "inet"], ["asn", "bigint"]], conflict: "on conflict (start_ip) do nothing" },
+  { table: "asn_info", key: "asn", page: 20000, cols: [["asn", "bigint"], ["name", "text"], ["country", "text"], ["category", "text"], ["peeringdb_type", "text"], ["manual_category", "text"], ["updated_at", "timestamptz"]], conflict: "on conflict (asn) do nothing" },
+  // Clé double (net, kind) : lue en une seule fois.
+  { table: "ip_lists", key: "net", page: 100000, cols: [["net", "cidr"], ["kind", "text"], ["source", "text"]], conflict: "on conflict do nothing" },
+  { table: "ipbase_meta", key: "key", page: 1000, cols: [["key", "text"], ["value", "text"], ["updated_at", "timestamptz"]], conflict: "on conflict (key) do nothing" },
+  { table: "settings", key: "key", page: 1000, cols: [["key", "text"], ["value", "text"], ["updated_at", "timestamptz"]], conflict: "on conflict (key) do nothing" },
+];
+
+export async function previewIpBase() {
+  const s = src(), d = dst();
+  const out: Record<string, { neon: number; supabase: number }> = {};
+  for (const b of BIG) out[b.table] = { neon: await count(s, b.table), supabase: await count(d, b.table).catch(() => 0) };
+  return out;
+}
+
+/** Copie la table n° `step` à partir de la clé `after` pendant ~40 s ; renvoie où reprendre. */
+export async function importIpBaseStep(step: number, after: string | null) {
+  const s = src(), d = dst();
+  for (const q of [...SCHEMA, ...IP_SCHEMA]) await d.query(q);
+  const started = Date.now();
+  let copied = 0;
+  while (step < BIG.length && Date.now() - started < 40_000) {
+    const b = BIG[step];
+    const names = b.cols.map(([c]) => c);
+    const rows = await s.query(
+      `select ${names.map((c) => `${c}::text as ${c}`).join(", ")} from ${b.table}
+       ${after === null ? "" : `where ${b.key} > $1::${b.cols[0][1]}`} order by ${b.table}.${b.key} limit ${b.page}`,
+      after === null ? [] : [after],
+    );
+    if (rows.length)
+      await d.query(
+        `insert into ${b.table} (${names.join(",")})
+         select ${b.cols.map(([c, t]) => `${c}::${t}`).join(", ")}
+         from unnest(${names.map((_, i) => `$${i + 1}::text[]`).join(", ")}) as t(${names.join(",")})
+         ${b.conflict}`,
+        names.map((c) => rows.map((r) => r[c])),
+      );
+    copied += rows.length;
+    if (rows.length < b.page) { step++; after = null; }
+    else after = rows[rows.length - 1][b.key];
+  }
+  return { step, after, copied, done: step >= BIG.length, table: BIG[step]?.table ?? null };
 }

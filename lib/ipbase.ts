@@ -67,7 +67,7 @@ function categorize(asn: number, name: string, peeringTypes: string[]): NetCateg
   return "inconnu";
 }
 
-const SCHEMA = [
+export const SCHEMA = [
   `create table if not exists ip_asn (start_ip inet primary key, end_ip inet not null, asn bigint not null)`,
   `create table if not exists asn_info (
     asn bigint primary key, name text not null, country text, category text not null,
