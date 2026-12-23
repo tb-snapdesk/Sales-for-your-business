@@ -229,7 +229,7 @@ function sessionKey(sessionId: string | null, ts: string | Date): string {
 /* Postgres                                                            */
 /* ------------------------------------------------------------------ */
 
-const SCHEMA = [
+export const SCHEMA = [
   `create table if not exists companies (
     id text primary key,
     name text not null,
