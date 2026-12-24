@@ -152,7 +152,6 @@ export default function QuiAppeler({
   return (
     <section className="blk">
       <h3>Qui appeler</h3>
-      {notes.map((n) => <p key={n} className="warn small">{n}</p>)}
 
       {contacts === null ? <p className="muted small">Chargement…</p> : reachable.length > 0 && (
         <ul className="people">
@@ -160,37 +159,31 @@ export default function QuiAppeler({
             <li key={c.id}>
               <div><b>{c.name}</b>{c.jobtitle && <span className="muted"> · {c.jobtitle}</span>}</div>
               <div className="people-reach">
-                {c.phone && <a className="btn-call" href={`tel:${c.phone.replace(/\s/g, "")}`}>📞 {c.phone}</a>}
-                {c.email && <a className="btn-mail" href={`mailto:${c.email}`}>✉️ {c.email}</a>}
-                {!c.phone && !c.email && <span className="muted small">pas encore de coordonnées</span>}
+                {c.phone && <a href={`tel:${c.phone.replace(/\s/g, "")}`}>{c.phone}</a>}
+                {c.email && <a href={`mailto:${c.email}`}>{c.email}</a>}
               </div>
             </li>
           ))}
         </ul>
       )}
 
-      <div className="sub">{reachable.length ? "Autres décideurs trouvés" : "Décideurs trouvés"}</div>
-      {found === null && <p className="muted small">Recherche dans HubSpot, l&apos;annuaire des entreprises et Apollo…</p>}
-      {found !== null && !suggestions.length && (
-        <p className="muted small">Personne de plus. Essayez <a href={linkedin} target="_blank" rel="noreferrer">LinkedIn</a> ou ajoutez la personne à la main.</p>
-      )}
+      {found === null && <p className="muted small">Recherche…</p>}
+      {suggestions.length > 0 && <div className="sub">Suggestions</div>}
       <ul className="people">
         {suggestions.map((s) => (
           <li key={s.key}>
             <div>
               <b>{s.name}</b>{s.title && <span className="muted"> · {s.title}</span>}
-              <span className="src">{s.source}</span>
+              <span className="muted small"> · {s.source}</span>
             </div>
             <button className="small-btn" disabled={busy === s.key} onClick={() => add(s)}
               title={s.apolloId ? "Récupère l'e-mail et le téléphone dans Apollo (≈ 1 crédit) et ajoute la personne à Snap Lead" : "Ajoute la personne aux contacts de Snap Lead (rien n'est écrit dans HubSpot)"}>
-              {busy === s.key ? "…" : s.apolloId ? "Voir ses coordonnées (1 crédit)" : "Ajouter"}
+              {busy === s.key ? "…" : s.apolloId ? "Coordonnées · 1 crédit" : "Ajouter"}
             </button>
           </li>
         ))}
       </ul>
       {msg && <p className="error small">{msg}</p>}
-      {!confirmed && <p className="muted small">🔒 Recherche Apollo fermée : l&apos;entreprise n&apos;est pas confirmée. Elle s&apos;ouvre dès qu&apos;une preuve directe existe (formulaire, clic dans un e-mail, IP au nom de l&apos;entreprise).</p>}
-      {soft.map((n) => <p key={n} className="muted small">{n}</p>)}
 
       {adding ? (
         <form className="quick-add" onSubmit={addManual}>
@@ -205,8 +198,8 @@ export default function QuiAppeler({
         </form>
       ) : (
         <p className="small">
-          <button className="link-btn" onClick={() => setAdding(true)}>+ Ajouter une personne à la main</button>
-          {" · "}<a href={linkedin} target="_blank" rel="noreferrer">Chercher sur LinkedIn</a>
+          <button className="link-btn" onClick={() => setAdding(true)}>+ Ajouter</button>
+          {" · "}<a href={linkedin} target="_blank" rel="noreferrer">LinkedIn</a>
           {domain && <> · <a href={`https://${domain.replace(/^www\./, "")}`} target="_blank" rel="noreferrer">Site web</a></>}
         </p>
       )}

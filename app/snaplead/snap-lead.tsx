@@ -90,7 +90,7 @@ export default function SnapLead() {
         <div className="bar-right">
           <label className="check small"><input type="checkbox" checked={showPackaged} onChange={(e) => setShowPackaged(e.target.checked)} />Déjà envoyés</label>
           <button className="primary" disabled={!picked.size || busy} onClick={makePackage}>
-            {picked.size ? `Exporter ${picked.size} contact${picked.size > 1 ? "s" : ""}` : "Cochez des contacts"}
+            {picked.size ? `Exporter ${picked.size} contact${picked.size > 1 ? "s" : ""}` : "Exporter"}
           </button>
         </div>
       </div>
