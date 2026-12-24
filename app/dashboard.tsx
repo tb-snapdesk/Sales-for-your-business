@@ -12,7 +12,6 @@ import { NameIp, Reach } from "./reach";
 import Board, { matches, RadarAlso } from "./board";
 import QuiAppeler from "./qui-appeler";
 import Action from "./action";
-import { classify } from "@/lib/stage";
 import type { Proof } from "@/lib/proof";
 
 const statusLabel = (s: Status) => STATUSES.find((x) => x.id === s)?.label ?? s;
@@ -43,14 +42,15 @@ export default function Dashboard({ hubspotPortalId }: { hubspotPortalId: string
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
   const [view, setView] = useState<"tableau" | "entreprises" | "visiteurs">("tableau");
-  const [tab, setTab] = useState<"visiteurs" | "ecrire">("visiteurs");
+  const [tab, setTab] = useState<"visiteurs" | "ecrire" | "liens">("visiteurs");
 
   // Lien direct vers une fiche (utilisé par le champ "Radar - Fiche" dans HubSpot)
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const c = params.get("c");
     if (c) setSelected(c);
-    if (params.get("t") === "ecrire") setTab("ecrire");
+    const t = params.get("t");
+    if (t === "ecrire" || t === "liens") setTab(t);
   }, []);
 
   const load = useCallback(async () => {
@@ -94,7 +94,7 @@ export default function Dashboard({ hubspotPortalId }: { hubspotPortalId: string
     <div className="app">
       <Nav demo={mode === "demo"} tab={tab} onTab={setTab} query={query} onQuery={setQuery} />
 
-      {tab === "ecrire" ? <SnapLead /> : (<>
+      {tab === "ecrire" ? <SnapLead /> : tab === "liens" ? <EmailLinks /> : (<>
       <div className="bar">
         <div className="stats">
           {([
@@ -220,10 +220,6 @@ export default function Dashboard({ hubspotPortalId }: { hubspotPortalId: string
       </div>
       </>)}
 
-      <details className="foot-links">
-        <summary>Liens de suivi pour vos e-mails</summary>
-        <EmailLinks />
-      </details>
       </>)}
     </div>
   );
@@ -400,47 +396,25 @@ function Detail({
 
   const lookup = company.domain || company.name;
   const sessions = groupBySession(pageviews);
-  const why = classify({
-    companyName: company.name, sessions: company.sessions, isIsp: company.isIsp, known: false, status: company.status, device: null, manual: null,
-    visits: [...pageviews].reverse().map((p) => ({ companyId: id, visitorId: p.visitorId, sessionId: null, ip: p.ip ?? null, path: p.path, url: p.url,
-      referrer: p.referrer, utmSource: p.utmSource, utmCampaign: p.utmCampaign, ts: p.ts })),
-  }).signals.filter((x) => !/Sur téléphone|Déjà contacté|pages vues|^Revenu/.test(x)).slice(0, 3);
   const lastIp = pageviews.find((p) => p.ip)?.ip ?? null;
 
   return (
     <aside className="detail">
       <div className="detail-head">
         <div>
-          <h2>{company.isIsp ? "Visiteur anonyme" : company.name}</h2>
+          <h2>{company.isIsp ? "Visiteur anonyme" : company.name}
+            {proof && <span className={`mark mark-${proof.proof}`} title={proof.why}>{proof.proof === "certain" ? "✓" : proof.proof === "a_verifier" ? "!" : "?"}</span>}
+          </h2>
           <p className="muted small">
-            {company.isIsp
-              ? `via ${company.name}${company.city ? ` · ${company.city}` : ""}`
-              : [company.headcount, company.city].filter(Boolean).join(" · ") || company.domain || ""}
-            {!company.isIsp && company.hubspotId && <span className="pill pill-hs">HubSpot{company.hsOwner ? ` · ${company.hsOwner}` : ""}</span>}
+            {[company.isIsp ? `via ${company.name}` : company.headcount, company.city, company.hubspotId ? `HubSpot${company.hsOwner ? ` · ${company.hsOwner}` : ""}` : null].filter(Boolean).join(" · ")}
           </p>
+          <p className="small">{whyLine(company, pageviews)}</p>
         </div>
         <button className="close" onClick={onClose} aria-label="Fermer">×</button>
       </div>
 
-      {proof && (
-        <p className={`proof-box proof-${proof.proof}`}>
-          <b>{proof.proof === "certain" ? "✓ Entreprise confirmée" : proof.proof === "a_verifier" ? "⚠ Entreprise à vérifier" : "? Entreprise probable, non confirmée"}</b><br />
-          {proof.why}
-        </p>
-      )}
-
-      <section className="blk">
-        <h3>Pourquoi maintenant</h3>
-        <p className="why-line">{whyLine(company, pageviews)}</p>
-        {why.length > 0 && <ul className="chips">{why.map((w) => <li key={w} className="chip">{w}</li>)}</ul>}
-      </section>
-
       {company.isIsp ? (
-        <section className="blk">
-          <h3>Qui appeler</h3>
-          <p className="small">On ne sait pas qui c&apos;est : la visite vient d&apos;une box internet ou d&apos;un téléphone, qui ne donne pas le nom de l&apos;entreprise.</p>
-          {lastIp && <NameIp ip={lastIp} onNamed={reload} />}
-        </section>
+        lastIp ? <section className="blk"><NameIp ip={lastIp} onNamed={reload} /></section> : null
       ) : (
         <QuiAppeler key={crmVersion} companyId={id} companyName={company.name} domain={company.domain} confirmed={proof?.proof === "certain"}
           onChanged={() => { setCrmVersion((v) => v + 1); refreshCompany(); }} />
@@ -449,7 +423,7 @@ function Detail({
       <Action companyId={id} status={company.status} onDone={() => { setCrmVersion((v) => v + 1); refreshCompany(); }} />
 
       <details className="more">
-        <summary>Tout le détail : fiche, HubSpot, contacts, parcours sur le site</summary>
+        <summary>Plus de détails</summary>
 
       <div className="stats">
         <div><ScoreBadge score={company.score} /><span>score</span></div>
@@ -586,8 +560,8 @@ function EmailLinks() {
   const [copied, setCopied] = useState("");
   useEffect(() => setOrigin(window.location.origin), []);
   const rows = [
-    { id: "hs", label: "E-mail envoyé depuis HubSpot", link: `${origin}/r?rk={{contact.hs_object_id}}&to=` },
-    { id: "mj", label: "E-mail envoyé depuis Mailjet", link: `${origin}/r?em=[[EMAIL_TO]]&to=` },
+    { id: "hs", label: "HubSpot", link: `${origin}/r?rk={{contact.hs_object_id}}&to=` },
+    { id: "mj", label: "Mailjet", link: `${origin}/r?em=[[EMAIL_TO]]&to=` },
   ];
   const copy = async (id: string, text: string) => {
     await navigator.clipboard.writeText(text);
@@ -596,15 +570,12 @@ function EmailLinks() {
   };
   return (
     <section className="maillinks">
-      <div className="maillinks-head">
-        <b>Liens pour vos e-mails</b>
-        <span className="muted small"> · à coller juste devant le lien de la présentation, sur le bouton de l&apos;e-mail. <a href="/liens">Mode d&apos;emploi</a></span>
-      </div>
+      <p className="muted small">À coller juste devant le lien de la présentation, sur le bouton de l&apos;e-mail.</p>
       {rows.map((r) => (
         <div key={r.id} className="maillinks-row">
           <span className="maillinks-label">{r.label}</span>
           <code>{r.link}</code>
-          <button className="small-btn" onClick={() => copy(r.id, r.link)}>{copied === r.id ? "Copié ✓" : "Copier"}</button>
+          <button className="btn" onClick={() => copy(r.id, r.link)}>{copied === r.id ? "Copié ✓" : "Copier"}</button>
         </div>
       ))}
     </section>
